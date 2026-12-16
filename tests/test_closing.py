@@ -166,7 +166,7 @@ def test_the_startup_scan_closes_threads_whose_event_ended_meanwhile(monkeypatch
 
     channels[1].fetch_message = fetch_message
     open_threads = [FakeThread(10, 1, starter_message=cached), FakeThread(11, 1), FakeThread(12, 1),
-                    FakeThread(13, 1)]  # 13: its post was deleted
+                    FakeThread(13, 1)]  # 13's post was deleted
     channels[1].threads = open_threads
     channels.update((t.id, t) for t in open_threads)
     asyncio.run(client.past_threads[1].rescan_logged())

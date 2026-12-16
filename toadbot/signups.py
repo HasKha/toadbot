@@ -1,6 +1,6 @@
-"""Signup reactions: which emotes a post offers, reacting with them, and tallying who signed up (/listsignups).
+"""Signup reactions: finds the emotes a post offers, reacts with them, and tallies who signed up for /listsignups.
 
-The people the host then picks from the signups are read by chosen.py.
+chosen.py reads the people the host then picks.
 """
 
 from __future__ import annotations
@@ -18,38 +18,42 @@ from .events import EMBED_LIMIT, extract_entry, forwarded_from, message_text
 log = logging.getLogger("toadbot")
 
 MAX_REACTIONS = 20  # Discord's limit of distinct reactions on one message
-REACTION_MEMORY = 1000  # source posts whose emotes are remembered, to react only to emotes an edit adds
+REACTION_MEMORY = 1000  # posts whose emotes are remembered, to react only to emotes an edit adds
 VARIATION_SELECTOR = "\ufe0f"
 TAIL_RESERVE = 20  # room kept in a signup line for " …and N more"
-REACTION_PERMISSIONS = ("add_reactions",)  # optional, in each reaction channel: only signup reactions need it
+REACTION_PERMISSIONS = ("add_reactions",)  # only signup reactions need it
 
 
 def find_emotes(text: str) -> list[str]:
-    """Custom and fully-qualified unicode emotes in text: deduplicated, in order of first appearance, at most 20."""
+    """Returns the custom and fully-qualified unicode emotes in text, without repeats, in order of appearance, at most
+    20."""
     found = [(m.start(), m.group()) for m in CUSTOM_EMOTE_RE.finditer(text)]
     found += [
         (e["match_start"], e["emoji"])
         for e in emoji.emoji_list(text)
-        if emoji.EMOJI_DATA[e["emoji"]]["status"] == emoji.STATUS["fully_qualified"]  # not a bare ™ or ©
+        if emoji.EMOJI_DATA[e["emoji"]]["status"] == emoji.STATUS["fully_qualified"]  # skips a bare ™ or ©
     ]
     return list(dict.fromkeys(e for _, e in sorted(found)))[:MAX_REACTIONS]
 
 
 def emote_key(mark: str) -> str:
-    """What makes two emotes the same: a custom one's ID (its name can change), unicode without variation selectors."""
+    """Returns what makes two emotes the same. For a custom one that is its ID, since its name can change. For unicode
+    it is the emoji without variation selectors."""
     custom = CUSTOM_EMOTE_RE.fullmatch(mark)
     return custom.group(2) if custom else mark.replace(VARIATION_SELECTOR, "")
 
 
 def signup_emojis(message: discord.Message) -> list[str]:
-    """Emotes to offer as signup reactions: none for forwards, which carry their original's reactions."""
+    """Returns the emotes to offer as signup reactions. Empty for a post that isn't an event, and for a forward, whose
+    signups are on the original."""
     if forwarded_from(message) or extract_entry(message, 1) is None:
         return []
     return find_emotes(message_text(message))
 
 
 def signup_line(mark: str, user_ids: Sequence[int], budget: int) -> str:
-    """'<emote> **N**: @a @b', cut short with '…and K more' if the mentions would pass budget characters."""
+    """Returns '<emote> **N**: @a @b'. Cuts it short with '…and K more' if the mentions would pass `budget`
+    characters."""
     line = f"{mark} **{len(user_ids)}**" + (":" if user_ids else "")
     shown = 0
     for user_id in user_ids:
@@ -64,53 +68,51 @@ def signup_line(mark: str, user_ids: Sequence[int], budget: int) -> str:
 
 
 def format_signups(rows: Sequence[tuple[str, Sequence[int]]], limit: int = EMBED_LIMIT) -> str:
-    """One line per emote. Each gets an equal share of limit, so a huge list can't hide another emote's count."""
+    """Returns one line per emote. Each gets an equal share of `limit`, so a huge list can't hide another emote's
+    count."""
     budget = limit // len(rows) - 1  # -1 for the newline between lines
     return "\n".join(signup_line(mark, user_ids, budget) for mark, user_ids in rows)
 
 
 def players_line(rows: Sequence[tuple[str, Sequence[int]]], host: int | None) -> str:
-    """'-# Players: N (incl. host)': everyone signed up, counted once however many emotes they picked, plus the host.
-
-    Without a host (a bot posted the event) it's just '-# Players: N'.
-    """
+    """Returns '-# Players: N (incl. host)'. Everyone signed up counts once, however many emotes they picked, and so
+    does the host. Without a host, since a bot posted the event, it is just '-# Players: N'."""
     players = {user_id for _, user_ids in rows for user_id in user_ids} | ({host} if host is not None else set())
     return f"-# Players: {len(players)}" + (" (incl. host)" if host is not None else "")
 
 
 async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, list[int]]]:
-    """(emote, user ids) for each reaction the bot placed on the post, without the bot itself."""
+    """Returns (emote, user ids) for each reaction the bot placed on the post, without the bot."""
     rows = []
     for r in message.reactions:
-        if r.me:  # the bot's own emotes only: a stray thumbs-up isn't a signup
-            # A loop, not a nested comprehension: async-inside-comprehension is a SyntaxError before Python 3.11.
+        if r.me:  # only the bot's emotes, since a stray thumbs-up isn't a signup
+            # A loop, since an async comprehension inside another comprehension is a SyntaxError before Python 3.11.
             rows.append((str(r.emoji), [u.id async for u in r.users() if u.id != bot_id]))
     return rows
 
 
 class ReactionChannel:
-    """Signup reactions in one channel, which may or may not be a source. One per channel, however many
-    lists it feeds, so each post is reacted to once."""
+    """Signup reactions in one channel, which may or may not be a source. There is one per channel, however many lists
+    it feeds, so the bot reacts to each post once."""
 
     def __init__(self, client: discord.Client, channel_id: int):
         self.client = client
         self.channel_id = channel_id
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
-        # Emotes already handled (reacted, failed or predating the bot) per post, so an edit only reacts
-        # with emotes it added. In memory only, bounded to the most recent posts.
+        # Post id -> its emotes already handled: reacted, failed, or from before the bot started. An edit then only gets
+        # reactions for the emotes it added. In memory only, for the most recent posts.
         self.seen_emotes: collections.OrderedDict[int, set[str]] = collections.OrderedDict()
 
     def where(self) -> str:
-        """'#name' for logs, or the ID if the channel can't be found."""
+        """Returns '#name' for logs, or the ID if the channel can't be found."""
         channel = self.client.get_channel(self.channel_id)
         return f"#{channel.name}" if isinstance(channel, discord.abc.GuildChannel) else self.label
 
     def check(self) -> bool:
-        """Whether the bot may add reactions in this channel; warns when that changes.
+        """Returns whether the bot may add reactions in this channel. Logs when that changes.
 
-        Optional: without it the bot just doesn't react, and everything else keeps working.
-        """
+        Without the permission, the bot just doesn't react, and everything else keeps working."""
         channel = self.client.get_channel(self.channel_id)
         if not isinstance(channel, discord.abc.GuildChannel):
             state = "not found"
@@ -134,25 +136,27 @@ class ReactionChannel:
         self.seen_emotes[message_id] = keys
         self.seen_emotes.move_to_end(message_id)
         while len(self.seen_emotes) > REACTION_MEMORY:
-            self.seen_emotes.popitem(last=False)  # forget the least recently sent/edited post
+            self.seen_emotes.popitem(last=False)  # drops the post sent or edited longest ago
 
     def forget(self, message_ids: Iterable[int]) -> None:
         for i in message_ids:
             self.seen_emotes.pop(i, None)
 
     async def add_reactions(self, message: discord.Message, *, edited: bool = False) -> None:
-        """React with the post's signup emotes that haven't been handled yet: claim(), then react()."""
+        """Reacts with the post's signup emotes that haven't been handled yet."""
         await self.react(message, self.claim(message, edited=edited))
 
     def claim(self, message: discord.Message, *, edited: bool = False) -> list[str]:
-        """The post's signup emotes not handled yet, now marked handled. Doesn't wait, so call it as soon as a
-        post arrives: an edit event that comes in meanwhile (opening a thread sends one) then can't take them.
+        """Returns the post's signup emotes not handled yet, and marks them handled.
 
-        When a post is sent, all its emotes are new. On an edit, only emotes the edit added are: each emote is
-        tried once per post, so a bot that keeps editing its post, or an emote that can't be used, costs nothing.
-        Existing posts never get reactions: rescans don't call this, and the first edit the bot sees of a post
-        it didn't see sent (it predates startup) only records that post's emotes.
-        """
+        It doesn't wait, so call it as soon as a post arrives. Opening a thread sends an edit event, which then can't
+        take them.
+
+        - When a post is sent, all its emotes are new. On an edit, only the ones the edit added are.
+        - Each emote is tried once per post. So a bot that keeps editing its post, or an emote the bot can't use, costs
+          nothing.
+        - A post from before the bot started gets no reactions. Rescans don't call this, and the first edit the bot sees
+          of such a post only records its emotes."""
         emotes = signup_emojis(message)
         known = self.seen_emotes.get(message.id)
         if edited and known is None:
@@ -164,13 +168,12 @@ class ReactionChannel:
         return new
 
     async def react(self, message: discord.Message, emotes: list[str]) -> None:
-        """React with emotes from claim(), using the bot's own version of another server's emotes (emotes.py).
-
-        A failed one is logged and skipped.
-        """
+        """Reacts with emotes from claim(), using the bot's version of another server's emotes (emotes.py). Logs and
+        skips one that fails."""
         if not emotes or not self.check():
             return
-        # Deduplicated: several of the post's emotes can have the same match (quick DPS and ranged quick DPS).
+        # Without repeats, since several of the post's emotes can match the same one, like quick DPS and ranged quick
+        # DPS.
         guild_id = message.guild.id if message.guild else None
         for mark in dict.fromkeys(usable_emote(self.client, e, guild_id) for e in emotes):
             try:

@@ -1,71 +1,83 @@
 # Deploying to the Pi
 
-The live bot runs on the maintainer's Raspberry Pi 4 (arm64), reached as `ssh rpi`. The Pi is also the
-LAN's DNS server (Pi-hole, in the same Compose stack), so a change to the stack must not take Pi-hole
-down. The README's [Run](../README.md#run) section is the general way to run the bot; this is how this
-one is run.
+The live bot runs on the maintainer's Raspberry Pi 4 (arm64), reached as `ssh rpi`. The Pi is also the LAN's DNS server.
+Pi-hole runs in the same Compose stack, so a change to the stack must not take it down.
+
+For running the bot anywhere else, see [setup.md](setup.md#run-it).
 
 ## Layout on the Pi
 
-| Path | What |
-|---|---|
-| `~/toadbot` | a git clone of this repo; Compose builds the bot from it (`build: ../toadbot`) |
-| `~/stack/compose.yaml` | the Pi's Compose file: the `pihole` and `toadbot` services. Not in any repo |
-| `~/stack/toadbot.env` | the bot token and tuning variables. Secrets: never print it |
-| `~/stack/toadbot.json` | the live `config.json` (channel IDs), mounted as `/app/config.json:ro` |
+- `~/toadbot`: a git clone of this repo. Compose builds the bot from it (`build: ../toadbot`).
+- `~/stack/compose.yaml`: the Pi's Compose file, with the `pihole` and `toadbot` services. It is in no repo.
+- `~/stack/toadbot.env`: the bot's token and other environment variables. It holds secrets, so never print it.
+- `~/stack/toadbot.json`: the live `config.json`, with the channel IDs. It is mounted as `/app/config.json:ro`.
 
-This repo holds only the bot: no Compose, Pi-hole or other Pi files.
+This repo holds only the bot. It has no Compose, Pi-hole or other Pi files.
 
 ## Deploying a change
 
-Code is edited on the Windows machine, never on the Pi. Both checkouts can commit and push (the remote is
-`github:HasKha/toadbot.git`, a `Host github` alias in each machine's `~/.ssh/config`), so they can
-diverge: check before overwriting either.
+Edit code on the Windows machine, never on the Pi. Both checkouts can commit and push, so they can diverge. Check before
+overwriting either. The remote is `github:HasKha/toadbot.git`, where `github` is a `Host` alias in each machine's
+`~/.ssh/config`.
 
-- **Already pushed:** check the Pi's checkout is clean and has nothing unpushed
-  (`git status --short`, `git log origin/main..HEAD`), then `git pull --ff-only` there.
-- **Not committed yet:** copy *every* changed or new file (`git status --short` locally), not just the
-  runtime ones, to the same paths under `rpi:toadbot/`, so a commit made on either machine is
-  complete. Say which files were copied. Pushing is the maintainer's call.
-- **Syncing the Pi to `origin/main`** with `git reset --hard origin/main`: first check `git log
-  origin/main..HEAD` and `git status` there, so no unpushed commit or local change is lost.
+1. Get the change onto the Pi, in one of these ways:
+   - **It is pushed.** Check that the Pi's checkout is clean and has nothing unpushed, with `git status --short` and
+     `git log origin/main..HEAD`. Then run `git pull --ff-only` there.
+   - **It is not committed.** Copy every changed or new file that `git status --short` lists here to the same path under
+     `rpi:toadbot/`. Copy tests and docs too, so a commit made on either machine is complete. Say which files you
+     copied. Pushing is the maintainer's call.
+   - **The Pi must match `origin/main`.** Run the same two checks there first, so you lose no unpushed commit or local
+     change. Then run `git reset --hard origin/main`.
+2. Rebuild and restart, and read the startup logs:
 
-Then rebuild and restart, and read the startup logs:
+   ```bash
+   cd ~/stack && docker compose up -d --build toadbot
+   docker compose logs --since 2m toadbot
+   ```
 
-```bash
-cd ~/stack && docker compose up -d --build toadbot
-docker compose logs --since 2m toadbot
-```
+A good start has no permission warnings, and logs:
 
-A good start logs `Logged in as ...`, the channels with signup reactions and threads, and one `Watching
-#... found N timestamped posts` per list, with no permission warnings.
+- `Logged in as ...`
+- the channels of each feature
+- `Watching #... found N timestamped posts`, once per list
 
-A config change (`~/stack/toadbot.json`) needs only `docker compose restart toadbot`. Deploy the code
-that reads a new config format before changing the live file: the old code exits on it. Keep the
-previous file beside it (`toadbot.json.old`) until the new one has started cleanly.
+## Changing the config
+
+1. If the change needs new code, deploy the code first. The old code exits on a config format it does not know.
+2. Copy `~/stack/toadbot.json` to `toadbot.json.old`, and keep it until the bot has started cleanly.
+3. Edit `~/stack/toadbot.json`.
+4. Run `docker compose restart toadbot` in `~/stack`.
 
 ## Looking into a problem
 
-- **Logs:** `docker compose logs --since 2h toadbot` in `~/stack`; `| sed "s/\x1b\[[0-9;]*m//g"`
-  strips the colours.
-- **A live message, as the bot sees it** (content, flags, reactions and whether the bot placed them,
-  its thread): read it with the bot's own token from inside the container, so the token is never
-  printed.
+### A crash loop
 
-  ```bash
-  cd ~/stack && docker compose exec -T toadbot python - <<"EOF"
-  import os, json, urllib.request
-  url = "https://discord.com/api/v10/channels/CHANNEL_ID/messages/MESSAGE_ID"
-  req = urllib.request.Request(url, headers={"Authorization": "Bot " + os.environ["DISCORD_TOKEN"],
-                                             "User-Agent": "DiscordBot (toadbot, 1)"})
-  m = json.load(urllib.request.urlopen(req))
-  print(m.get("edited_timestamp"), m.get("flags"), [(r["emoji"], r["me"]) for r in m.get("reactions", [])])
-  print(repr(m["content"]))
-  EOF
-  ```
+Stop the bot first with `docker compose stop toadbot`, then diagnose. Every restart logs in again, and Discord's daily
+login limit is low.
 
-  A 404 means a wrong channel or a deleted message.
-- **A crash loop:** stop the bot first (`docker compose stop toadbot`), then diagnose. Every restart
-  logs in again, and Discord's daily login limit is low.
-- **One-off runs** (`docker compose run`) under a `timeout` leave their container behind: remove it
-  afterwards.
+### Logs
+
+Run `docker compose logs --since 2h toadbot` in `~/stack`. Add `| sed "s/\x1b\[[0-9;]*m//g"` to strip the colours.
+
+### A live message, as the bot sees it
+
+This reads the message with the bot's token from inside the container, so the token is never printed. It shows the
+message's flags and content, and its reactions with whether the bot placed them.
+
+```bash
+cd ~/stack && docker compose exec -T toadbot python - <<"EOF"
+import os, json, urllib.request
+url = "https://discord.com/api/v10/channels/CHANNEL_ID/messages/MESSAGE_ID"
+req = urllib.request.Request(url, headers={"Authorization": "Bot " + os.environ["DISCORD_TOKEN"],
+                                           "User-Agent": "DiscordBot (toadbot, 1)"})
+m = json.load(urllib.request.urlopen(req))
+print(m.get("edited_timestamp"), m.get("flags"), [(r["emoji"], r["me"]) for r in m.get("reactions", [])])
+print(repr(m["content"]))
+EOF
+```
+
+A 404 means a wrong channel or a deleted message.
+
+### One-off runs
+
+`docker compose run` under a `timeout` leaves its container behind. Remove it afterwards.

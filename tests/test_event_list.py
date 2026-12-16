@@ -1,5 +1,7 @@
 """Tests for the event list: reading posts (events.py) and keeping list channels in sync (mapping.py).
-Run with: pytest"""
+
+Run with: pytest
+"""
 
 import asyncio
 import time
@@ -32,7 +34,7 @@ FORWARD = discord.MessageReference(
 
 
 def msg(content="", mid=1, embeds=(), snapshots=(), reference=None, components=(), created_at=POSTED):
-    """A stand-in for discord.Message with just the attributes the bot reads."""
+    """Returns a stand-in for discord.Message with just the attributes the bot reads."""
     return NS(
         content=content,
         id=mid,
@@ -254,14 +256,14 @@ def test_forget_routes_by_channel():
     m.entries[5] = Entry(timestamp=1, author_id=1, preview="", url="u", message_id=5)
     m.list_messages = [NS(id=7), NS(id=8)]
 
-    m.forget({5}, 3)  # some other channel: ignored
+    m.forget({5}, 3)  # some other channel, so ignored
     assert 5 in m.entries and not m.dirty.is_set()
 
-    m.forget({5}, 1)  # source channel: the entry is dropped
+    m.forget({5}, 1)  # the source channel, so the entry is dropped
     assert not m.entries and m.dirty.is_set()
 
     m.dirty.clear()
-    m.forget({7}, 2)  # list channel: our message is dropped
+    m.forget({7}, 2)  # the list channel, so the bot's message is dropped
     assert [x.id for x in m.list_messages] == [8] and m.dirty.is_set()
 
 
@@ -293,7 +295,7 @@ def test_check_channels_reports_missing_permissions():
     channels = {1: FakeChannel("scheduling", **full), 2: FakeChannel("upcoming", **full)}
     m = mapping(NS(get_channel=channels.get))
     assert m.check_channels() == []
-    channels[1] = FakeChannel("scheduling")  # e.g. re-synced with a category that lacks the bot
+    channels[1] = FakeChannel("scheduling")  # such as when re-synced with a category that lacks the bot
     assert m.check_channels() == ["missing permissions in #scheduling (source): view_channel, read_message_history"]
     del channels[2]
     assert "list channel 2 not found" in m.check_channels()[1]

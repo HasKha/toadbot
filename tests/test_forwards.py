@@ -75,7 +75,7 @@ def test_a_forward_without_a_start_time_is_deleted_some_time_after_posting(monke
     {"embeds": [discord.Embed(description=f"Raid <t:{START}:F>")]},
 ])
 def test_the_start_time_is_read_from_the_copy_of_the_original(copy):
-    # A real forward has no text of its own. Missing its start time would delete it too early.
+    # A real forward has no text. Missing its start time would delete it too early.
     message = fake_message("", reference=FORWARD)
     message.message_snapshots = [NS(**{"content": "", "embeds": [], "components": [], **copy})]
     assert delete_at(message, DELETE_AFTER_SECONDS) == START + DELETE_AFTER_SECONDS

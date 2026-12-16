@@ -1,4 +1,4 @@
-"""Fakes shared by the tests: just enough of discord.py's objects for the code under test.
+"""Fakes the tests share: just enough of discord.py's objects for the code under test.
 
 Import them with `from conftest import ...`.
 """
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
-# Make the toadbot package importable from the tests.
+# Makes the toadbot package importable from the tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from toadbot.bot import ToadBot  # noqa: E402 (needs the path above)
@@ -26,7 +26,7 @@ CONFIG = Config(token="x", channels=(), keep_seconds=0)
 VISIBLE = dict(view_channel=True, read_message_history=True)
 THREADS = dict(create_public_threads=True, send_messages_in_threads=True)
 HTTP_ERROR = NS(status=400, reason="Bad Request")
-DELETED = "<the deferred reply, deleted>"  # what run_command records when a command deletes its deferred reply
+DELETED = "<the deferred reply, deleted>"  # what run_command() records for a deleted deferred reply
 
 
 class FakeChannel(discord.abc.GuildChannel, discord.abc.Messageable):
@@ -41,11 +41,10 @@ class FakeChannel(discord.abc.GuildChannel, discord.abc.Messageable):
 
 
 class FakeThread:
-    """A thread started from post `id`; `added` records the user ids added to it.
+    """A thread started from post `id`. `added` records the user ids added to it.
 
-    Opened by the bot (user id 99) unless `owner_id` says otherwise, and opened or last unarchived at
-    `archive_timestamp`, by default long before any event in the tests.
-    """
+    The bot (user id 99) opened it unless `owner_id` says otherwise. `archive_timestamp` is when it was opened or last
+    unarchived, by default long before any event in the tests."""
 
     def __init__(self, id, parent_id, *, archived=False, name="", auto_archive_duration=None, owner_id=99,
                  archive_timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc), starter_message=None):
@@ -66,7 +65,8 @@ class FakeThread:
 
 def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1, mid=1, author_bot=False,
                  thread_fails=False):
-    """Just enough of discord.Message for the features. `calls` records reactions added, `threads` threads opened."""
+    """Returns just enough of discord.Message for the features. `calls` records reactions added, `threads` threads
+    opened."""
     calls, threads = [], []
 
     async def add_reaction(mark):
@@ -92,14 +92,15 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
 def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None, thread_channels=None,
                pat_emotes=("ToadPat",), forward_channels=(), close_channels=(), manage_messages=True,
                timezone=ZoneInfo(DEFAULT_TIMEZONE)):
-    """A built ToadBot for (source, list) pairs, configured as in config.json.
+    """Returns a built ToadBot for (source, list) pairs, configured as in config.json, and its channels dict. Tests can
+    change the dict to simulate permission changes. The client's user id is 99.
 
-    Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when
-    those are None; past forwards are deleted in `forward_channels` and past threads closed in `close_channels`,
-    after the default hours; `pat_emotes` and `timezone` are config.json's top-level keys. Every channel grants Add
-    Reactions, the thread permissions and Manage Messages, or doesn't (each on its own). Returns the client and its
-    channels dict, which tests can change to simulate permission changes; the client's own user id is 99.
-    """
+    - Signup reactions and threads are on in `reaction_channels` and `thread_channels`, or in every source when those
+      are None.
+    - Past forwards are deleted in `forward_channels` and past threads closed in `close_channels`, after the default
+      hours.
+    - `pat_emotes` and `timezone` are config.json's top-level keys.
+    - Every channel grants Add Reactions, the thread permissions and Manage Messages, unless its argument is False."""
     sources = tuple(dict.fromkeys(s for s, _ in pairs))
     react_in = sources if reaction_channels is None else reaction_channels
     thread_in = sources if thread_channels is None else thread_channels
@@ -122,7 +123,7 @@ def client_for(*pairs, add_reactions=True, threads=True, reaction_channels=None,
 
 
 def lists(client):
-    """list channel id -> its Mapping"""
+    """Returns list channel id -> its Mapping."""
     return {m.list_id: m for m in client.mappings}
 
 
@@ -131,7 +132,7 @@ def send(client, message):
 
 
 def edit(client, message):
-    """Deliver an edit: the client fetches `message` (the new version) from its channel."""
+    """Delivers an edit. The client fetches `message`, the new version, from its channel."""
 
     async def fetch_message(message_id):
         return message
@@ -149,11 +150,10 @@ def reaction(mark, user_ids, me=True):
 
 
 def run_command(client, command, thread, post, *args):
-    """Run a slash command handler from toadbot.commands in `thread`, whose starter post is `post`.
+    """Runs a slash command handler from toadbot.commands in `thread`, whose starter post is `post`.
 
-    Returns what the bot replied, as (text or embed description, kwargs) pairs; (DELETED, {}) where it deleted
-    its deferred reply.
-    """
+    Returns what the bot replied, as (text or embed description, kwargs) pairs. (DELETED, {}) means it deleted its
+    deferred reply."""
     replies = []
 
     async def reply(content=None, *, embed=None, **kwargs):

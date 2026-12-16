@@ -1,4 +1,4 @@
-"""Mapping: one list channel, the source channels it collects, and keeping the list up to date."""
+"""Mapping: one list channel and the source channels it collects. Keeps the list up to date."""
 
 from __future__ import annotations
 
@@ -16,15 +16,16 @@ from .settings import Config
 log = logging.getLogger("toadbot")
 
 DEBOUNCE_SECONDS = 2.0
-EMPTY_EMOJI = "toad_pleasure_pain"  # server emoji appended to EMPTY_TEXT, if it exists
+EMPTY_EMOJI = "toad_pleasure_pain"  # appended to EMPTY_TEXT if the server has it
 RETRY_SECONDS = 60
-MAX_WAIT_SECONDS = 3600  # re-render at least hourly, as a safety net
+MAX_WAIT_SECONDS = 3600  # a safety net: the list renders at least hourly
 SOURCE_PERMISSIONS = ("view_channel", "read_message_history")
 LIST_PERMISSIONS = ("view_channel", "read_message_history", "send_messages", "embed_links")
 
 
 class Mapping:
-    """One list channel and the source channels it collects: entries, the list messages we keep, and sync."""
+    """One list channel and the source channels it collects. Holds their entries and the bot's list messages, and syncs
+    them."""
 
     def __init__(self, client: discord.Client, list_id: int, source_ids: Sequence[int], config: Config):
         self.client = client
@@ -33,18 +34,18 @@ class Mapping:
         self.config = config
         self.label = f"{'+'.join(map(str, self.source_ids))}→{list_id}"
         self.entries: dict[int, Entry] = {}  # source message id -> entry, across all sources
-        self.list_messages: list[discord.Message] = []  # our messages in the list channel, in order
-        self.target: discord.abc.Messageable | None = None  # set once every channel is reachable
+        self.list_messages: list[discord.Message] = []  # the bot's messages in the list channel, in order
+        self.target: discord.abc.Messageable | None = None  # None until every channel is reachable
         self.lock = asyncio.Lock()
         self.dirty = asyncio.Event()
         self.last_problems: list[str] = []
-        # During a rescan, the posts deleted since it began. A page of history can be fetched before a post was
-        # deleted and arrive after the delete event, which would list the post again until it expired; deleting
-        # past forwards (forwards.py) does it right as the startup scans run.
+        # The posts deleted since the current rescan began, or None outside one. A page of history can be fetched before
+        # a post was deleted, and arrive after the delete event. Without this, that would list the post again until it
+        # expired. Deleting past forwards (forwards.py) causes this, as it runs during the startup scans.
         self.deleted_while_scanning: set[int] | None = None
 
     def check_channels(self) -> list[str]:
-        """Return what's stopping this list from working, or an empty list if nothing is."""
+        """Returns what stops this list from working. Empty if nothing does."""
         problems = []
         checks = [("source", i, SOURCE_PERMISSIONS) for i in self.source_ids]
         checks.append(("list", self.list_id, LIST_PERMISSIONS))
@@ -60,17 +61,17 @@ class Mapping:
         return problems
 
     async def rescan_logged(self) -> None:
-        """rescan(), logging failures so they can't affect the other lists."""
+        """Runs rescan() and logs any failure, so it can't affect the other lists."""
         try:
             await self.rescan()
         except Exception:
             log.exception("[%s] Rescan failed", self.label)
 
     async def recheck_access(self) -> None:
-        """Called periodically: rescan when waiting for access, or when access was just lost."""
+        """Rescans if the list is waiting for access or just lost it. watch_access() calls it periodically."""
         try:
             if self.target is None:
-                await self.rescan()  # waiting for access: full rescan once it's back
+                await self.rescan()  # does a full rescan once access is back
             elif self.check_channels():
                 log.error("[%s] Lost access to the channels", self.label)
                 await self.rescan()  # logs what's missing and waits for a fix
@@ -101,7 +102,7 @@ class Mapping:
                 for source in sources:
                     async for message in source.history(limit=self.config.history_limit):
                         if message.id not in self.deleted_while_scanning:
-                            self.ingest(message)  # existing posts are listed but never get reactions
+                            self.ingest(message)  # lists existing posts, but never reacts to them
             finally:
                 self.deleted_while_scanning = None
             self.target = target
@@ -110,7 +111,7 @@ class Mapping:
         self.dirty.set()
 
     def ingest(self, message: discord.Message) -> bool:
-        """Record or drop a source message. Returns True if the list changed."""
+        """Records a source message, or drops it if it's not an event post. Returns whether the list changed."""
         entry = extract_entry(message, self.config.preview_lines)
         if entry is None:
             return self.entries.pop(message.id, None) is not None
@@ -119,7 +120,7 @@ class Mapping:
         return changed
 
     def on_message(self, message: discord.Message) -> None:
-        """A message was sent, or (on edit) its new version: update the list if it's from one of our sources."""
+        """Updates the list with a message that was sent or edited, if it's from one of the sources."""
         if message.channel.id in self.source_ids and self.ingest(message):
             self.dirty.set()
 
@@ -129,7 +130,7 @@ class Mapping:
                 self.deleted_while_scanning |= message_ids
             removed = [self.entries.pop(i) for i in message_ids if i in self.entries]
         elif channel_id == self.list_id:
-            # Someone deleted one of our list messages; the next sync recreates it.
+            # Someone deleted one of the bot's list messages. The next sync recreates it.
             removed = [m for m in self.list_messages if m.id in message_ids]
             self.list_messages = [m for m in self.list_messages if m.id not in message_ids]
         else:
@@ -138,14 +139,15 @@ class Mapping:
             self.dirty.set()
 
     def event_in_thread(self, thread) -> Entry | None:
-        """The event post this thread was started from, if it's one of ours (and not a forward)."""
+        """Returns the event post this thread was started from. Returns None if it isn't from a source or is a
+        forward."""
         if getattr(thread, "parent_id", None) not in self.source_ids:
             return None
         entry = self.entries.get(thread.id)  # a thread started from a message shares its id
         return None if entry is None or entry.forwarded else entry
 
     def server_emojis(self) -> list[str]:
-        """The list channel's server's custom emojis, as message markup, in a stable order."""
+        """Returns the custom emojis of the list channel's server, as message markup, in a stable order."""
         emojis = sorted(self.target.guild.emojis, key=lambda e: e.id)
         return [str(e) for e in emojis if e.is_usable()]
 
@@ -160,7 +162,7 @@ class Mapping:
                 await asyncio.wait_for(self.dirty.wait(), timeout=self.seconds_until_next_expiry())
                 await asyncio.sleep(DEBOUNCE_SECONDS)  # batch bursts of changes into one update
             except asyncio.TimeoutError:
-                pass  # the oldest listed event has expired: re-render to drop it
+                pass  # the oldest listed event expired, so render again to drop it
             self.dirty.clear()
             try:
                 await self.sync_list()

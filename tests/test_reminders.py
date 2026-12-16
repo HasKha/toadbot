@@ -118,11 +118,11 @@ def test_reminder_follows_the_start_time_when_the_post_is_edited(monkeypatch):
     async def scenario():
         await env.remind(30)
         assert env.sent == []
-        # Moved an hour later, then the old reminder time passes: not due yet.
+        # Moved an hour later, so it isn't due when the old reminder time passes.
         env.now = START - 1000
         await env.edit(f"Raid <t:{START + 3600}:F>\n{SHIELD} <@1>")
         assert env.sent == [] and 30 in env.client.reminders.pending[5]
-        # Moved back to 10 minutes from now: due, and the ping shows the new time.
+        # Moved back to 10 minutes from now, so it's due, and the ping shows the new time.
         await env.edit(f"Raid <t:{START - 400}:F>\n{SHIELD} <@1>")
         assert len(env.sent) == 1 and f"<t:{START - 400}:R>" in env.sent[0]
 
@@ -137,7 +137,7 @@ def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(
         await env.remind(30)  # due, waiting for someone to be chosen
         env.now = START + 1
         await env.edit(f"Raid <t:{START}:F>\n{SHIELD} <@1>")
-        assert env.sent == [] and env.client.reminders.pending == {}  # started: too late to remind
+        assert env.sent == [] and env.client.reminders.pending == {}  # started, so too late to remind
 
         env.now = START - 3600
         await env.edit(f"Raid <t:{START}:F>\n{SHIELD}")
@@ -152,7 +152,7 @@ def test_reminder_is_dropped_when_the_event_starts_loses_its_time_or_is_deleted(
         assert env.client.reminders.pending == {} and env.client.reminders.edits == {}
 
         await env.remind(30)
-        await env.edit(None)  # gone when the reminder reads it again: it ends without an error
+        await env.edit(None)  # gone when the reminder reads it again, which ends without an error
         assert env.client.reminders.pending == {}
 
     env.run(scenario)
@@ -165,7 +165,7 @@ def test_remind_refuses_a_post_without_a_future_start_time():
         ("Raid on fill", "no fixed start time"),
         ("Raid <t:1000000000:F>", "already started"),  # 2001
     ]:
-        # Exactly these two replies, so no reminder was set (that replies again). The public deferred reply is
+        # Exactly these two replies, so no reminder was set, which would reply again. The public deferred reply is
         # deleted first, or Discord would show the error to everyone.
         deleted, (text, kwargs) = run_command(client, commands.remind, NS(id=5, parent_id=1),
                                               fake_message(content, mid=5), 30)
@@ -181,14 +181,14 @@ def test_remindme_dms_a_link_to_the_post_and_its_start_without_anyone_chosen(mon
         assert "DM you at" in env.said[0] and "ping the chosen" in env.said[1]
         assert env.private == [True, False]  # only the one who ran /remindme sees its reply
         assert sorted(env.client.reminders.pending[5], key=str) == [(3, 30), 30]
-        # Moved to 10 minutes from now: due, so it's DMed with the new time; the /remind still waits for picks.
+        # Moved to 10 minutes from now, so it's due and DMed with the new time. The /remind still waits for picks.
         await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD}")
         assert env.sent == [] and len(env.dms) == 1
         assert f"<t:{START - 3000}:F>" in env.dms[0] and "https://discord.test/m" in env.dms[0]
         assert env.dms[0].startswith(f"⏰ Starting <t:{START - 3000}:R>") and "Raid" in env.dms[0]
         assert list(env.client.reminders.pending[5]) == [30]
         await env.edit(f"Raid <t:{START - 3000}:F>\n{SHIELD} <@1>")
-        assert len(env.dms) == 1 and len(env.sent) == 1  # DMed once; the /remind pings on its own
+        assert len(env.dms) == 1 and len(env.sent) == 1  # DMed once, and the /remind pings on its own
 
     env.run(scenario)
 
@@ -200,7 +200,7 @@ def test_remindme_set_again_after_its_dm_sends_again(monkeypatch):
     async def scenario():
         await env.remind(30)  # waits for picks, so the post's reminders (and who got one) are kept
         await env.remind(30, dm=True)
-        await env.remind(10, dm=True)  # due too, set after the first DM: said it'd DM right away, so it does
+        await env.remind(10, dm=True)  # also due. It said it'd DM right away, so it does
         assert "right away" in env.said[2] and len(env.dms) == 2
 
     env.run(scenario)

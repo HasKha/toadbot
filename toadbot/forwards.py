@@ -1,11 +1,9 @@
-"""Past forwards: in a channel with "delete_past_forwards" on, a forwarded event post is deleted some hours (the
-key's value, 2 by default) after the event starts, so the channel keeps only the forwards still worth reading. Two
-hours is when the event list drops events by default (KEEP_AFTER_START_HOURS), so a forward doesn't leave the list
-sooner than the channel's own posts. A forward without a start time ("on fill", or not an event at all) is deleted
-NO_START_HOURS after it was posted.
+"""Past forwards. In a channel with "delete_past_forwards" on, the bot deletes a forwarded event post some hours after
+the event starts. The channel then holds only the forwards still worth reading. A forward without a start time ("on
+fill", or not an event at all) is deleted NO_START_HOURS after it was posted.
 
-Only forwards: the channel's own posts (with their threads and signups) are left alone. A forward is a frozen copy
-nobody can edit, so the start time read when it arrives holds: edits needn't be followed.
+The channel's other posts stay, with their threads and signups. A forward is a frozen copy nobody can edit. So the start
+time read when it arrives holds, and the bot needn't follow edits.
 """
 
 from __future__ import annotations
@@ -21,26 +19,26 @@ from .events import TIMESTAMP_RE, forwarded_from, message_text
 
 log = logging.getLogger("toadbot")
 
-# Read Message History for the startup scan, Manage Messages to delete other people's posts.
+# The startup scan needs Read Message History. Deleting other people's posts needs Manage Messages.
 DELETE_PERMISSIONS = ("view_channel", "read_message_history", "manage_messages")
-RETRY_SECONDS = 60  # while the bot can't delete here, how often it looks again
-# After a Discord server error (5xx) or a network error, both of which discord.py has already retried a few
-# times, when to try that post again.
+RETRY_SECONDS = 60  # how often to look again while the bot can't delete here
+# How long to wait before trying a post again, after a Discord server error (5xx) or a network error. discord.py has
+# already retried both a few times.
 RETRY_LATER_SECONDS = 300
-# What a delete fails with when the trouble is Discord's or the network's, not the post's. A dropped connection is
-# an aiohttp.ClientError but not always an OSError (ServerDisconnectedError), a slow one an asyncio.TimeoutError.
+# What a delete fails with when Discord or the network is at fault, not the post. A dropped connection is an
+# aiohttp.ClientError but not always an OSError (ServerDisconnectedError). A slow one is an asyncio.TimeoutError.
 TRANSIENT_ERRORS = (discord.DiscordServerError, aiohttp.ClientError, OSError, asyncio.TimeoutError)
-MAX_WAIT_SECONDS = 3600  # look at least hourly, as a safety net
-NO_START_HOURS = 4  # after it was posted, when to delete a forward without a start time
+MAX_WAIT_SECONDS = 3600  # a safety net: run() looks at least hourly
+NO_START_HOURS = 4  # how long a forward without a start time stays after it was posted
 
 
 def delete_at(message: discord.Message, after_seconds: float) -> float | None:
-    """When to delete a post: if it's a forward, `after_seconds` after its start, or NO_START_HOURS after it was posted
-    if it has no start time; else None."""
+    """Returns when to delete a forward: `after_seconds` after its start, or NO_START_HOURS after it was posted if it
+    has no start time. Returns None for any other post."""
     if forwarded_from(message) is None:
         return None
-    # Not extract_entry(): it puts an "on fill" post at the time it was posted even when it also has a later
-    # timestamp, which would delete the forward before that time.
+    # Not extract_entry(), which puts an "on fill" post at the time it was posted even when it also has a later
+    # timestamp. That would delete the forward too early.
     stamps = [int(s) for s in TIMESTAMP_RE.findall(message_text(message))]
     if stamps:
         return min(stamps) + after_seconds
@@ -48,29 +46,29 @@ def delete_at(message: discord.Message, after_seconds: float) -> float | None:
 
 
 class ForwardCleanup:
-    """Deleting past forwards in one channel: the forwards waiting for their time, and the task that deletes them."""
+    """Deletes past forwards in one channel. Holds the forwards waiting for their time, and runs the task that deletes
+    them."""
 
     def __init__(self, client: discord.Client, channel_id: int, after_hours: float, history_limit: int | None = None):
         self.client = client
         self.channel_id = channel_id
-        self.after_hours = after_hours  # after the event starts; without a start time, NO_START_HOURS counts
+        self.after_hours = after_hours  # after the event starts. Without a start time, NO_START_HOURS counts
         self.history_limit = history_limit
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
-        self.scanned = False  # the startup scan has run (it waits for the permissions)
+        self.scanned = False  # whether the startup scan has run. It waits for the permissions
         self.due: dict[int, float] = {}  # forwarded post id -> when to delete it
-        self.changed = asyncio.Event()  # a forward was added: wakes run(), in case it's due sooner
+        self.changed = asyncio.Event()  # set when a forward is added, to wake run() in case it's due sooner
 
     def where(self) -> str:
-        """'#name' for logs, or the ID if the channel can't be found."""
+        """Returns '#name' for logs, or the ID if the channel can't be found."""
         channel = self.client.get_channel(self.channel_id)
         return f"#{channel.name}" if isinstance(channel, discord.abc.GuildChannel) else self.label
 
     def check(self) -> bool:
-        """Whether the bot may read and delete posts in this channel; warns when that changes.
+        """Returns whether the bot may read and delete posts in this channel. Logs when that changes.
 
-        Optional: without it forwards just stay, and everything else keeps working.
-        """
+        Without the permissions, forwards just stay, and everything else keeps working."""
         channel = self.client.get_channel(self.channel_id)
         if not isinstance(channel, discord.abc.GuildChannel) or not isinstance(channel, discord.abc.Messageable):
             state = "not found"
@@ -79,8 +77,8 @@ class ForwardCleanup:
         else:
             state = "no permission"
         if state != "ok":
-            # Without View Channel or Read Message History the bot misses the forwards posted meanwhile: scan
-            # again once it's back (watch_access() rescans while this is False).
+            # Without View Channel or Read Message History, the bot misses the forwards posted meanwhile. While this is
+            # False, watch_access() rescans as soon as it can.
             self.scanned = False
         if state != self.state:
             if state == "ok":
@@ -95,7 +93,7 @@ class ForwardCleanup:
         return state == "ok"
 
     def track(self, message: discord.Message) -> bool:
-        """Remember the post if it's a forward to delete some day. Returns whether it is."""
+        """Remembers the post if it's a forward to delete. Returns whether it is."""
         at = delete_at(message, self.after_hours * 3600)
         if at is None:
             return False
@@ -108,10 +106,10 @@ class ForwardCleanup:
             self.due.pop(i, None)
 
     async def rescan(self) -> None:
-        """Find the forwards already in the channel, including any whose time passed while the bot was off."""
+        """Finds the forwards already in the channel, including any whose time passed while the bot was off."""
         if not self.check():
             return  # watch_access() calls this again until it can
-        self.scanned = True  # now, not after: a long scan mustn't be started again meanwhile
+        self.scanned = True  # set before the scan, so a long one isn't started again meanwhile
         channel = self.client.get_channel(self.channel_id)
         found = 0
         async for message in channel.history(limit=self.history_limit):
@@ -120,7 +118,7 @@ class ForwardCleanup:
                  self.where(), found, self.after_hours, NO_START_HOURS)
 
     async def rescan_logged(self) -> None:
-        """rescan(), logging failures so they can't affect the other features."""
+        """Runs rescan() and logs any failure, so it can't affect the other features."""
         try:
             await self.rescan()
         except Exception:
@@ -148,13 +146,13 @@ class ForwardCleanup:
                 log.exception("[%s] Failed to delete past forwards", self.label)
 
     async def delete_due(self) -> None:
-        """Delete the forwards whose time has come. Without the permission they're kept for when it's back."""
+        """Deletes the forwards whose time has come. Without the permissions, keeps them until it has them again."""
         now = time.time()
         for message_id in [i for i, at in self.due.items() if at <= now]:
             if not self.check():
                 return
-            # Dropped before deleting, so a post that can't be deleted isn't tried again every loop: the next
-            # rescan (a restart, a reconnect or access coming back) picks it up again.
+            # Dropped before deleting, so a post that can't be deleted isn't tried again every loop. The next rescan
+            # picks it up again, after a restart, a reconnect or access coming back.
             if self.due.pop(message_id, None) is None:
                 continue  # deleted by someone else meanwhile
             try:
@@ -162,7 +160,7 @@ class ForwardCleanup:
             except discord.NotFound:
                 continue
             except TRANSIENT_ERRORS as e:
-                # Not the post's fault: try again later rather than keep it until a restart.
+                # The post isn't at fault, so try again later rather than keep it until a restart.
                 self.due[message_id] = time.time() + RETRY_LATER_SECONDS
                 log.warning("[%s] Couldn't delete the past forward %s, trying again in %d minutes: %r",
                             self.label, message_id, RETRY_LATER_SECONDS // 60, e)

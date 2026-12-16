@@ -104,7 +104,7 @@ def test_edit_reacts_only_with_emotes_it_added():
 
 
 def test_repeated_edits_without_new_emotes_cost_nothing():
-    # e.g. an LFG bot updating its signup count on every signup
+    # Such as an LFG bot updating its signup count on every signup.
     client, _ = client_for((1, 2))
     send(client, sent := fake_message(f"{EVENT} {SHIELD} {CUSTOM}", mid=5, fail=(CUSTOM,)))  # CUSTOM unusable
     edits = [fake_message(f"{EVENT} {SHIELD} {CUSTOM} ({n} signed up)", mid=5, fail=(CUSTOM,)) for n in range(5)]
@@ -131,7 +131,7 @@ def test_first_edit_of_a_post_from_before_startup_only_records_it():
 
 def test_editing_a_chat_message_into_an_event_reacts():
     client, _ = client_for((1, 2))
-    send(client, sent := fake_message(f"raid tonight? {SHIELD}", mid=5))  # no time yet: not an event
+    send(client, sent := fake_message(f"raid tonight? {SHIELD}", mid=5))  # no time yet, so not an event
     edit(client, edited := fake_message(f"{EVENT} {SHIELD}", mid=5))
     assert sent.calls == [] and edited.calls == [SHIELD]
 
@@ -220,7 +220,7 @@ def test_reaction_channels_can_include_an_unwatched_channel():
     send(client, other := fake_message(f"{EVENT} {SHIELD}", channel_id=9))
     send(client, watched := fake_message(f"{EVENT} {SHIELD}", channel_id=1, mid=2))
     assert other.calls == [SHIELD] and watched.calls == []
-    assert other.threads == []  # reactions only: no thread either
+    assert other.threads == []  # reactions only, so no thread either
     assert lists(client)[2].entries.keys() == {2}  # channel 9's post isn't listed
     edit(client, edited := fake_message(f"{EVENT} {SHIELD} {HEART}", channel_id=9))
     assert edited.calls == [HEART]
@@ -271,7 +271,7 @@ def test_check_warns_when_add_reactions_is_removed(caplog):
 
 def test_a_reaction_channel_that_isnt_found_says_so(caplog):
     client, channels = client_for((1, 2), reaction_channels=(404,))
-    del channels[404]  # a wrong ID: get_channel finds nothing
+    del channels[404]  # a wrong ID, so get_channel() finds nothing
     with caplog.at_level(logging.WARNING, logger="toadbot"):
         assert client.reactions[404].check() is False
         assert client.reactions[404].check() is False
@@ -318,11 +318,11 @@ def test_signup_rows_counts_what_the_bot_placed_minus_the_bot():
 def test_players_line_counts_each_player_once_plus_the_host():
     assert players_line([(SHIELD, [1, 2]), (HEART, [2, 3])], host=7) == "-# Players: 4 (incl. host)"
     assert players_line([(SHIELD, [7])], host=7) == "-# Players: 1 (incl. host)"  # host signed up too
-    assert players_line([(SHIELD, [1])], host=None) == "-# Players: 1"  # posted by a bot: no host
+    assert players_line([(SHIELD, [1])], host=None) == "-# Players: 1"  # posted by a bot, so no host
 
 
 def run_listsignups(client, thread, post):
-    """Run /listsignups in `thread`, whose starter post is `post`; returns the texts the bot replied."""
+    """Runs /listsignups in `thread`, whose starter post is `post`. Returns the texts the bot replied."""
     return [text for text, _ in run_command(client, commands.list_signups, thread, post)]
 
 
@@ -342,6 +342,7 @@ def test_listsignups_in_a_reaction_only_channel():
 def test_listsignups_elsewhere_is_refused():
     client, _ = client_for((1, 2), reaction_channels=())
     post = fake_message("chat", mid=5)
-    # Not an event: found once the post is read, after the public defer, which is deleted so the refusal is private.
+    # Not an event. The bot finds out once it reads the post, after the public defer. It deletes that, so the refusal is
+    # private.
     assert run_listsignups(client, NS(id=5, parent_id=1), post) == [DELETED, commands.NOT_AN_EVENT_THREAD]
     assert run_listsignups(client, NS(id=5, parent_id=8), post) == [commands.NOT_AN_EVENT_THREAD]  # unknown channel

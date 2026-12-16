@@ -1,5 +1,7 @@
 """Tests for the client: building features from the config, routing Discord events to them, and startup.
-Run with: pytest"""
+
+Run with: pytest
+"""
 
 import ast
 import asyncio
@@ -48,7 +50,7 @@ class RecordingReactions:
     async def add_reactions(self, message, *, edited=False):
         self.calls.append(("edit" if edited else "send", message.id))
 
-    def claim(self, message):  # a new post: claim(), then react()
+    def claim(self, message):  # a new post gets claim(), then react()
         self.calls.append(("send", message.id))
         return []
 
@@ -60,7 +62,7 @@ class RecordingReactions:
 
 
 def test_build_groups_lists_and_routes_shared_channels():
-    # source 1 feeds lists 2 and 3; list 3 also collects source 4
+    # Source 1 feeds lists 2 and 3. List 3 also collects source 4.
     client = ToadBot(config(ChannelConfig(1, list_in=(2, 3), signup_reactions=True), ChannelConfig(4, list_in=(3,), signup_reactions=True)))
     client.build()
     lists = {m.list_id: m.source_ids for m in client.mappings}
@@ -87,10 +89,10 @@ def test_client_routes_events_to_every_list_using_the_channel():
     async def events():
         await client.on_message(NS(id=10, channel=NS(id=1)))
         await client.on_raw_message_edit(NS(message_id=11, channel_id=1))
-        await client.on_raw_message_edit(NS(message_id=12, channel_id=3))  # a list channel: ignored
+        await client.on_raw_message_edit(NS(message_id=12, channel_id=3))  # a list channel, so ignored
         await client.on_raw_message_delete(NS(message_id=13, channel_id=4))
         await client.on_raw_bulk_message_delete(NS(message_ids={14, 15}, channel_id=2))
-        await client.on_message(NS(id=16, channel=NS(id=99)))  # unmapped channel: ignored
+        await client.on_message(NS(id=16, channel=NS(id=99)))  # an unmapped channel, so ignored
 
     asyncio.run(events())
     assert fetched == [11]  # an edit is fetched once, however many lists use the channel
@@ -146,10 +148,10 @@ def test_a_failing_command_sync_does_not_stop_startup():
 
 
 def test_no_async_comprehension_inside_another_comprehension():
-    """A SyntaxError before Python 3.11, which would stop the whole bot starting; the README promises 3.9+."""
+    """It is a SyntaxError before Python 3.11, which would stop the bot from starting. The README promises 3.9+."""
     comps = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
     sources = list(Path(__file__).resolve().parent.parent.glob("toadbot/*.py"))
-    assert sources  # the check below would pass vacuously on an empty list
+    assert sources  # without any, the check below would pass
     for source in sources:
         tree = ast.parse(source.read_text(encoding="utf-8"))
         for outer in ast.walk(tree):

@@ -14,8 +14,8 @@ def test_chosen_are_the_names_written_beside_each_emote():
         "Raid <t:1790000000:F> by <@9>", f"{SHIELD} <@1> <@!2>", HEART, f"{CUSTOM} <@2> <@3> <@2>", "note <@4>",
     ])
     rows = chosen_rows(post)
-    # Open roles don't count, nor do people mentioned without an emote on their line (<@9>, <@4>: no role,
-    # mentioned for another reason), nor repeats on one line; <@!id> is a mention too.
+    # Not chosen: open roles, people mentioned without an emote on their line (<@9>, <@4>), and repeats on one line.
+    # <@!id> is a mention too.
     assert rows == [(SHIELD, [1, 2]), (CUSTOM, [2, 3])]
     text = reminder_text(1790000000, rows, host=9)
     assert text.splitlines()[1:] == [f"{SHIELD} <@1> <@2>", f"{CUSTOM} <@2> <@3>", "Host: <@9>"]
@@ -31,7 +31,7 @@ def test_the_host_is_the_posts_author_unless_a_bot_posted_it():
 # --- /pingchosen ---
 
 def run_pingchosen(post, parent_id=1, name=None):
-    """Run /pingchosen in the thread of `post`, in source channel 1 unless `parent_id` says otherwise."""
+    """Runs /pingchosen in the thread of `post`, in source channel 1 unless `parent_id` says otherwise."""
     client, _ = client_for((1, 2))
     return run_command(client, commands.ping_chosen, NS(id=5, parent_id=parent_id), post, name)
 
@@ -51,7 +51,7 @@ def test_pingchosen_pings_the_chosen_and_the_host():
 
 def test_pingchosen_with_no_one_chosen_says_so_privately():
     deleted, (text, kwargs) = run_pingchosen(fake_message(f"{EVENT}\n{SHIELD}\n{HEART}", mid=5))
-    # The deferred reply is public: it's deleted first, or Discord would show the error to everyone.
+    # The deferred reply is public. The bot deletes it first, or Discord would show the error to everyone.
     assert deleted == (DELETED, {}) and "No one is chosen" in text and kwargs == {"ephemeral": True}
 
 

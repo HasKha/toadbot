@@ -54,7 +54,7 @@ def test_valid_file(load):
         ChannelConfig(9, delete_past_forwards=1),
     )
     config = Config("x", channels)
-    assert config.lists() == {2: (1,), 4: (1, 3)}  # a source can feed several lists, a list collect several sources
+    assert config.lists() == {2: (1,), 4: (1, 3)}  # a source can feed several lists, and a list collect several sources
     assert config.channels_with("signup_reactions") == (1, 5)
     assert config.channels_with("threads") == (1, 6, 8)
     assert config.hours("delete_past_forwards") == {7: 2, 8: 3, 9: 1}

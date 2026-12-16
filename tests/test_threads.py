@@ -182,7 +182,7 @@ def test_a_thread_channel_needn_t_be_listed():
     post = fake_message(f"{EVENT} {SHIELD}", channel_id=9)
     send(client, post)
     assert len(post.threads) == 1 and post.threads[0].added == [7]
-    assert post.calls == [] and lists(client)[2].entries == {}  # threads only: no reactions, not listed
+    assert post.calls == [] and lists(client)[2].entries == {}  # threads only, so no reactions, and not listed
 
 
 def test_a_listed_channel_can_have_threads_off():
@@ -256,7 +256,7 @@ def test_reacting_to_a_forward_doesnt_join_a_thread_someone_opened_on_it():
 def test_reacting_unarchives_an_old_thread():
     client, channels, _, _ = post_with_thread()
     archived = FakeThread(5, 1, archived=True)
-    del channels[5]  # archived threads aren't cached: fetched instead
+    del channels[5]  # archived threads aren't cached, so the bot fetches it
 
     async def fetch_channel(channel_id):
         return archived
@@ -281,7 +281,7 @@ def test_a_post_without_a_thread_is_looked_up_once(caplog):
         react(client, user_id=9)
     assert lookups == [5] and caplog.text == ""
 
-    channels[5] = thread = FakeThread(5, 1)  # someone opens one later: it's in the cache
+    channels[5] = thread = FakeThread(5, 1)  # someone opens one later, so it's in the cache
     react(client)
     assert thread.added == [8]
 
@@ -302,7 +302,7 @@ def test_where_past_threads_are_closed_reacting_after_the_event_doesnt_reopen_it
     monkeypatch.setattr(threads.time, "time", lambda: AFTER_CLOSING)
     client, channels, open_thread, _ = post_with_thread(close=True)
     react(client)
-    assert open_thread.added == [8]  # still open (someone talked in it since): joining it is harmless
+    assert open_thread.added == [8]  # still open, as someone talked in it since, so joining it is harmless
 
     closed = FakeThread(5, 1, archived=True)
     del channels[5]

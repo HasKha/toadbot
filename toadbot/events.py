@@ -1,4 +1,4 @@
-"""Event posts: reading a message into an Entry, and rendering the sorted list of entries."""
+"""Event posts: reads a message into an Entry, and renders the sorted list of entries."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from typing import Iterable, Sequence
 
 import discord
 
-# Discord timestamp markup, e.g. <t:1700000000> or <t:1700000000:F>.
+# Discord's timestamp markup, such as <t:1700000000> or <t:1700000000:F>.
 TIMESTAMP_RE = re.compile(r"<t:(-?\d+)(?::[a-zA-Z])?>")
-# "on fill": starts as soon as enough people join. Listed at the time it was posted.
+# An "on fill" event starts as soon as enough people join. The list puts it at the time it was posted.
 ON_FILL_RE = re.compile(r"\bon[\s-]?fill\b", re.IGNORECASE)
 MENTIONS_ONLY_RE = re.compile(r"(?:<(?:@[!&]?|#)\d+>\s*)+")
 BRAILLE_BLANK = "⠀"
@@ -25,14 +25,14 @@ class Entry:
     timestamp: int
     author_id: int
     preview: str
-    url: str  # the original post, for forwards
+    url: str  # for a forward, the original post's
     message_id: int
-    on_fill: bool = False  # listed by "on fill" rather than a timestamp
+    on_fill: bool = False  # listed by when it was posted, not by a timestamp
     forwarded: bool = False
 
 
 def component_text(components: Iterable) -> list[str]:
-    """Text from layout components (Components V2), which some bots use instead of content/embeds."""
+    """Returns the text of layout components (Components V2), which some bots use instead of content and embeds."""
     parts = []
     for component in components:
         if isinstance(component, discord.TextDisplay):
@@ -42,10 +42,9 @@ def component_text(components: Iterable) -> list[str]:
 
 
 def message_text(message: discord.Message) -> str:
-    """Content plus embed and component text, so posts made by other event bots are picked up too.
+    """Returns a post's content, embed text and component text, so posts made by event bots count too.
 
-    Forwarded messages have no content of their own; their text is in the snapshot of the original.
-    """
+    A forward has no content. Its text is in the snapshot of the original."""
     parts = [message.content, *component_text(message.components)]
     embeds = list(message.embeds)
     for snapshot in message.message_snapshots:
@@ -61,10 +60,10 @@ def message_text(message: discord.Message) -> str:
 def make_preview(text: str, max_lines: int, width: int = 120) -> str:
     lines = []
     for raw in text.splitlines():
-        # Blank Braille characters are a common padding trick in bot posts.
+        # Bots often pad their posts with blank Braille characters.
         line = raw.replace(BRAILLE_BLANK, "").strip()
         line = line.lstrip("#>").strip()  # heading/quote markers would break the layout
-        if not line or MENTIONS_ONLY_RE.fullmatch(line):  # e.g. a role ping on its own line
+        if not line or MENTIONS_ONLY_RE.fullmatch(line):  # such as a role ping alone on its line
             continue
         if len(line) > width:
             line = line[: width - 1] + "…"
@@ -89,7 +88,7 @@ def extract_entry(message: discord.Message, preview_lines: int) -> Entry | None:
         stamps.append(posted)
     if not stamps:
         return None
-    timestamp = min(stamps)  # e.g. "<start> - <end>" lists under the start time
+    timestamp = min(stamps)  # so "<start> - <end>" is listed under the start
     forward = forwarded_from(message)
     return Entry(
         timestamp=timestamp,
@@ -103,7 +102,7 @@ def extract_entry(message: discord.Message, preview_lines: int) -> Entry | None:
 
 
 def pick_emoji(entry: Entry, emojis: Sequence[str]) -> str:
-    """A random emoji, seeded by the message so it stays the same across re-renders."""
+    """Returns a random emoji, seeded by the message so it stays the same on every render."""
     return random.Random(entry.message_id).choice(emojis) if emojis else ""
 
 
@@ -118,12 +117,12 @@ def render_entry(entry: Entry, emoji: str = "") -> str:
 
 
 def upcoming(entries: Iterable[Entry], now: float, keep_seconds: float) -> list[Entry]:
-    """Entries that haven't started yet, or started less than keep_seconds ago."""
+    """Returns the entries that haven't started, or started less than keep_seconds ago."""
     return [e for e in entries if e.timestamp + keep_seconds > now]
 
 
 def render_pages(entries: Iterable[Entry], emojis: Sequence[str] = (), empty_text: str = EMPTY_TEXT) -> list[str]:
-    """Render the sorted list, split into chunks that each fit in one embed."""
+    """Renders the sorted list, split into pages that each fit in one embed."""
     pages: list[str] = []
     current = ""
     for entry in sorted(entries, key=lambda e: (e.timestamp, e.url)):

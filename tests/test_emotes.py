@@ -20,7 +20,7 @@ class FakeEmoji(NS):
         return f"<:{self.name}:{self.id}>"
 
 
-# Classes and roles, among the chat emotes a server has: some are inside a class's name.
+# Classes and roles, among the chat emotes a server has. Some chat emotes are inside a class's name.
 CHAT = ("anger", "range", "guard", "gw2", "beast", "brand", "scrap", "hunter", "no", "W1", "t4", "o7", "palace",
         "toad_dance")
 NAMES = ("Mesmer", "Troubadour", "Necromancer", "Reaper", "Ranger", "Druid", "Guardian", "Herald", "Firebrand",
@@ -93,8 +93,8 @@ def test_spec_then_boon_with_role_then_profession_then_role(name, expected):
 
 
 @pytest.mark.parametrize("name", [
-    "Scourge", "necromancer_scourge",  # a spec the bot has no emote for: not its profession's
-    "QuickHeal", "AlacHeal",  # two different roles: one heal reaction couldn't tell them apart
+    "Scourge", "necromancer_scourge",  # a spec the bot has no emote for doesn't get its profession's
+    "QuickHeal", "AlacHeal",  # two roles one heal reaction couldn't tell apart
     "Soulbeast", "Dragonhunter", "Scrapper",  # chat emotes are inside these
     "vale_guardian", "ValeGuardian", "arcdps", "arc_dps", "dpsreport", "dps_meter",  # GW2, but not a class or role
     "orange_red", "OrangeRed", "range_rifle", "RangeRifle", "the_alliance",  # a term only across two words

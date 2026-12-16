@@ -1,11 +1,11 @@
-"""Slash commands. Each runs in the thread started from an event post and works on that post.
+"""Slash commands. Each runs in the thread started from an event post, and works on that post.
 
-- /listsignups: who reacted with each signup emote (signups.py).
-- /pingchosen: ping the people the host chose for each role, with an optional /sqjoin line to copy (chosen.py).
-- /remind: the same, some minutes before the event starts (reminders.py).
-- /remindme: a DM to whoever runs it, some minutes before the event starts (reminders.py).
+- /listsignups shows who reacted with each signup emote (signups.py).
+- /pingchosen pings the people the host chose for each role, with an optional /sqjoin line to copy (chosen.py).
+- /remind does the same some minutes before the event starts (reminders.py).
+- /remindme DMs whoever runs it some minutes before the event starts (reminders.py).
 
-A command here only reads the interaction and replies; the feature's own module does the work.
+A command here only reads the interaction and replies. The feature's module does the work.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ NOT_AN_EVENT_THREAD = "Run this in the thread of an event post."
 
 
 def register(bot: ToadBot) -> None:
-    """Add every command to the bot's command tree (synced to Discord at startup)."""
+    """Adds every command to the bot's command tree, which the bot syncs to Discord at startup."""
 
     @bot.tree.command(name="listsignups", description="List who signed up, by reaction, on this event's post")
     @app_commands.guild_only()
@@ -40,7 +40,7 @@ def register(bot: ToadBot) -> None:
     @bot.tree.command(name="pingchosen", description="Ping the people chosen for each role on this event's post")
     @app_commands.describe(name="Character or account name to squad-join: adds a /sqjoin line to copy")
     @app_commands.guild_only()
-    # Optional, not `str | None`: discord.py evaluates these annotations, and `|` needs Python 3.10.
+    # Optional, since discord.py evaluates these annotations and `str | None` needs Python 3.10.
     async def pingchosen(interaction: discord.Interaction,
                          name: Optional[app_commands.Range[str, 1, 64]] = None) -> None:
         await ping_chosen(bot, interaction, name)
@@ -60,12 +60,11 @@ def register(bot: ToadBot) -> None:
 
 async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, require_event: bool = True,
                            ephemeral: bool = False):
-    """(source channel, event post) for the thread the command ran in, or None after replying why not.
+    """Returns (source channel, event post) for the thread the command ran in. Returns None after replying why not.
 
-    Defers the reply first: fetching the post can take longer than Discord's 3 seconds. With require_event off,
-    a post that isn't an event post is returned too, for a command that explains that better itself. With
-    ephemeral on, the deferred reply is too: Discord makes the reply that follows match how it was deferred.
-    """
+    Defers the reply first, since fetching the post can take longer than Discord's 3 seconds.
+    - With require_event off, it also returns a post that isn't an event post, for a command that explains that better.
+    - With ephemeral on, the deferred reply is ephemeral too. Discord makes the reply that follows match it."""
     thread = interaction.channel
     source = bot.event_source(thread)
     if source is None:
@@ -78,7 +77,7 @@ async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, re
         log.exception("[%s] Couldn't read the event post for %s", source.id, thread.id)
         await refuse(interaction, "Couldn't read that post.")
         return None
-    # A thread on a chat message, in a channel whose posts aren't listed.
+    # The thread is on a chat message, in a channel whose posts aren't listed.
     if require_event and extract_entry(message, 1) is None:
         await refuse(interaction, NOT_AN_EVENT_THREAD)
         return None
@@ -86,15 +85,14 @@ async def fetch_event_post(bot: ToadBot, interaction: discord.Interaction, *, re
 
 
 async def refuse(interaction: discord.Interaction, text: str) -> None:
-    """Reply to a deferred command with an error only the person who ran it sees.
+    """Replies to a deferred command with an error that only the person who ran it sees.
 
-    The first follow-up after defer() fills in the deferred "thinking..." message and keeps its visibility,
-    ignoring ephemeral=True: deleting that message first makes the error a new message, which honours it.
-    """
+    The first follow-up after defer() fills in the deferred "thinking..." message and keeps its visibility, ignoring
+    ephemeral=True. Deleting that message first makes the error a new message, which honours it."""
     try:
         await interaction.delete_original_response()
     except discord.HTTPException:
-        pass  # the error still goes out, just visible to everyone
+        pass  # the error still goes out, but everyone sees it
     await interaction.followup.send(text, ephemeral=True)
 
 
@@ -134,12 +132,13 @@ async def ping_chosen(bot: ToadBot, interaction: discord.Interaction, name: str 
 
 
 async def remind(bot: ToadBot, interaction: discord.Interaction, minutes: int, dm: bool = False) -> None:
-    """/remind, or /remindme with dm: then only the user who ran it sees the replies."""
-    found = await fetch_event_post(bot, interaction, require_event=False, ephemeral=dm)  # refusal() says why
+    """Runs /remind, or /remindme with dm on. Only the user who ran /remindme sees its replies."""
+    # Without require_event, since reminders.refusal() explains it better.
+    found = await fetch_event_post(bot, interaction, require_event=False, ephemeral=dm)
     if found is None:
         return
     source, message = found
-    entry = extract_entry(message, 1)  # the time as it is now, after edits
+    entry = extract_entry(message, 1)  # read now, so the time includes any edit
     error = reminders.refusal(entry)
     if error:
         await refuse(interaction, error)
