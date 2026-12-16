@@ -4,7 +4,8 @@ Features live in their own modules, most turned on per channel in config.json; t
 - the event list (events.py, mapping.py): event posts in source channels ("list_in"), listed in list channels;
 - event threads (threads.py) on new event posts ("threads");
 - signup reactions (signups.py) on new event posts ("signup_reactions");
-- deleting forwarded event posts some hours after they start (forwards.py, "delete_past_forwards");
+- deleting forwarded posts some hours after their event starts, or after posting if they have no start time
+  (forwards.py, "delete_past_forwards");
 - closing the threads on event posts some hours after they start (closing.py, "close_past_threads");
 - reminders (reminders.py) set with /remind and /remindme;
 - pats (pats.py): a happy noise for a pat emote (:ToadPat:) on the bot's own messages, in any channel but lists;

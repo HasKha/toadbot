@@ -5,14 +5,14 @@ A Discord bot for organizing events posted in a channel. Most features are turne
 edited and deleted posts.
 
 An *event post* is a post with a Discord timestamp (`<t:1760000000:F>`) or "on fill" in it; the features
-below work on those.
+below work on those, except that [past forwards](#past-forwards) deletes any forwarded post.
 
 | Feature | What it does |
 |---|---|
 | [Event list](#event-list) | Keeps a sorted list of upcoming events (posts with a Discord timestamp) in another channel. |
 | [Event threads](#event-threads) | Opens a thread on each new event post, with the poster and everyone who reacts added to it. |
 | [Signup reactions](#signup-reactions) | Reacts to each new event post with the emotes in it, so people can click one to sign up for that role. |
-| [Past forwards](#past-forwards) | Deletes forwarded event posts some hours (2 by default) after the event starts. |
+| [Past forwards](#past-forwards) | Deletes forwarded posts some hours (2 by default) after the event starts, or 4 hours after posting if they have no event time. |
 | [Past threads](#past-threads) | Closes the thread on each event post some hours (4 by default) after the event starts. |
 | [`/listsignups`](#listsignups) | In an event's thread: who signed up for each role. |
 | [`/pingchosen`](#pingchosen) | In an event's thread: pings the people the host chose for each role. |
@@ -111,11 +111,14 @@ permission is granted.
 
 Turned on with `"delete_past_forwards"`, in any channel, listed or not: its value is the number of hours,
 like `2` (or `1.5`), and `true` means 2. A forwarded event post there is deleted that many hours after the event
-starts (its earliest timestamp, as in the [event list](#event-list)), so the channel keeps only the forwards
+starts (its earliest timestamp, even if it also says "on fill"), so the channel keeps only the forwards
 still worth reading. A forward of an event that started longer ago is deleted as soon as it's posted.
 
-Only forwards with a timestamp are deleted: the channel's own posts, "on fill" forwards (no start time to
-count from) and forwards that aren't event posts stay. On startup, and when it gets its permissions back,
+A forward without a timestamp has no start time to count from, so it's deleted 4 hours after it was posted, whatever
+the setting's value. That goes for "on fill" forwards and for forwards that aren't event posts at all. A time written
+as plain text ("Friday 8pm") doesn't count as a timestamp.
+
+Only forwards are deleted: the channel's own posts stay. On startup, and when it gets its permissions back,
 the bot scans the channel (up to `HISTORY_LIMIT` messages) and deletes the forwards whose time passed
 while it was off or couldn't see them. A deleted forward also leaves the event list then: with 2 hours and the
 default `KEEP_AFTER_START_HOURS` of 2, that's when the list drops it anyway. A longer `KEEP_AFTER_START_HOURS`
@@ -265,7 +268,7 @@ Docker, pass the same file via `--env-file` or a compose `env_file:`. Copy `conf
 | `list_in` | List channels to list this channel's event posts in ([Event list](#event-list)). |
 | `signup_reactions` | `true` to react to event posts with their emotes ([Signup reactions](#signup-reactions)). |
 | `threads` | `true` to open a thread on each event post ([Event threads](#event-threads)). |
-| `delete_past_forwards` | Hours after the event starts to delete forwarded event posts, like `2`; `true` means 2 ([Past forwards](#past-forwards)). |
+| `delete_past_forwards` | Hours after the event starts to delete forwarded posts, like `2`; `true` means 2. Those without an event time go 4 hours after posting ([Past forwards](#past-forwards)). |
 | `close_past_threads` | Hours after the event starts to close the thread on an event post, like `4`; `true` means 4 ([Past threads](#past-threads)). |
 
 Every channel feature is off unless the entry turns it on, and an entry must turn at least one on. Above,

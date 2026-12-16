@@ -1,11 +1,11 @@
 """Past forwards: in a channel with "delete_past_forwards" on, a forwarded event post is deleted some hours (the
 key's value, 2 by default) after the event starts, so the channel keeps only the forwards still worth reading. Two
 hours is when the event list drops events by default (KEEP_AFTER_START_HOURS), so a forward doesn't leave the list
-sooner than the channel's own posts.
+sooner than the channel's own posts. A forward without a start time ("on fill", or not an event at all) is deleted
+NO_START_HOURS after it was posted.
 
-Only forwards with a fixed start time: an "on fill" forward has none to count from, and the channel's own event
-posts (with their threads and signups) are left alone. A forward is a frozen copy nobody can edit, so the start
-time read when it arrives holds: edits needn't be followed.
+Only forwards: the channel's own posts (with their threads and signups) are left alone. A forward is a frozen copy
+nobody can edit, so the start time read when it arrives holds: edits needn't be followed.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import time
 import aiohttp
 import discord
 
-from .events import extract_entry, forwarded_from
+from .events import TIMESTAMP_RE, forwarded_from, message_text
 
 log = logging.getLogger("toadbot")
 
@@ -31,17 +31,20 @@ RETRY_LATER_SECONDS = 300
 # an aiohttp.ClientError but not always an OSError (ServerDisconnectedError), a slow one an asyncio.TimeoutError.
 TRANSIENT_ERRORS = (discord.DiscordServerError, aiohttp.ClientError, OSError, asyncio.TimeoutError)
 MAX_WAIT_SECONDS = 3600  # look at least hourly, as a safety net
+NO_START_HOURS = 4  # after it was posted, when to delete a forward without a start time
 
 
 def delete_at(message: discord.Message, after_seconds: float) -> float | None:
-    """When to delete a post: `after_seconds` after its start if it's a forward of an event with a fixed start, else
-    None."""
+    """When to delete a post: if it's a forward, `after_seconds` after its start, or NO_START_HOURS after it was posted
+    if it has no start time; else None."""
     if forwarded_from(message) is None:
         return None
-    entry = extract_entry(message, 1)
-    if entry is None or entry.on_fill:
-        return None
-    return entry.timestamp + after_seconds
+    # Not extract_entry(): it puts an "on fill" post at the time it was posted even when it also has a later
+    # timestamp, which would delete the forward before that time.
+    stamps = [int(s) for s in TIMESTAMP_RE.findall(message_text(message))]
+    if stamps:
+        return min(stamps) + after_seconds
+    return message.created_at.timestamp() + NO_START_HOURS * 3600
 
 
 class ForwardCleanup:
@@ -50,7 +53,7 @@ class ForwardCleanup:
     def __init__(self, client: discord.Client, channel_id: int, after_hours: float, history_limit: int | None = None):
         self.client = client
         self.channel_id = channel_id
-        self.after_hours = after_hours  # after the event starts
+        self.after_hours = after_hours  # after the event starts; without a start time, NO_START_HOURS counts
         self.history_limit = history_limit
         self.label = str(channel_id)
         self.state = "ok"  # last known state: "ok", "no permission" or "not found"
@@ -113,8 +116,8 @@ class ForwardCleanup:
         found = 0
         async for message in channel.history(limit=self.history_limit):
             found += self.track(message)
-        log.info("[%s] Found %d forwarded event posts to delete %g hours after they start", self.where(), found,
-                 self.after_hours)
+        log.info("[%s] Found %d forwards to delete %g hours after they start (%g after posting, without a start time)",
+                 self.where(), found, self.after_hours, NO_START_HOURS)
 
     async def rescan_logged(self) -> None:
         """rescan(), logging failures so they can't affect the other features."""
@@ -167,5 +170,5 @@ class ForwardCleanup:
             except discord.HTTPException as e:
                 log.warning("[%s] Couldn't delete the past forward %s: %s", self.label, message_id, e)
                 continue
-            log.info("[%s] Deleted the forward %s: its event started over %g hours ago", self.where(), message_id,
-                     self.after_hours)
+            log.info("[%s] Deleted the forward %s: its event started over %g hours ago, or it has no start time and was "
+                     "posted over %g hours ago", self.where(), message_id, self.after_hours, NO_START_HOURS)

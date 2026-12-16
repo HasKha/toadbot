@@ -52,8 +52,40 @@ def test_delete_at_is_some_time_after_a_forwards_start():
     assert at(forward(1)) == START + DELETE_AFTER_SECONDS
     assert at(forward(1, text=f"Raid <t:{START + 7200}:t> to")) == START + DELETE_AFTER_SECONDS  # the earliest
     assert at(fake_message(f"Raid <t:{START}:F>")) is None  # the channel's own posts are kept
-    assert at(fake_message("Dungeon on fill", reference=FORWARD)) is None  # no start time to count from
-    assert at(fake_message("look at this", reference=FORWARD)) is None  # not an event
+
+
+@pytest.mark.parametrize("text", ["Dungeon on fill", "look at this", ""])
+def test_a_forward_without_a_start_time_is_deleted_some_time_after_posting(monkeypatch, text):
+    message = fake_message(text, reference=FORWARD, mid=10)
+    due = message.created_at.timestamp() + 4 * 3600
+    assert delete_at(message, DELETE_AFTER_SECONDS) == due  # whatever the channel's hours
+    assert delete_at(fake_message(text), DELETE_AFTER_SECONDS) is None  # the channel's own posts are kept
+
+    client, _, deleted = cleanup_client(monkeypatch, now=due - 1)
+    send(client, message)
+    asyncio.run(client.forwards[1].delete_due())
+    assert deleted == []
+    monkeypatch.setattr(forwards.time, "time", lambda: due)
+    asyncio.run(client.forwards[1].delete_due())
+    assert deleted == [10]
+
+
+@pytest.mark.parametrize("copy", [
+    {"content": f"Raid <t:{START}:F>"},
+    {"embeds": [discord.Embed(description=f"Raid <t:{START}:F>")]},
+])
+def test_the_start_time_is_read_from_the_copy_of_the_original(copy):
+    # A real forward has no text of its own. Missing its start time would delete it too early.
+    message = fake_message("", reference=FORWARD)
+    message.message_snapshots = [NS(**{"content": "", "embeds": [], "components": [], **copy})]
+    assert delete_at(message, DELETE_AFTER_SECONDS) == START + DELETE_AFTER_SECONDS
+
+
+def test_an_on_fill_forward_with_a_later_start_time_waits_for_it():
+    message = fake_message("", reference=FORWARD)
+    start = int(message.created_at.timestamp()) + 86400
+    message.content = f"Dungeon on fill, <t:{start}:F> at the latest"
+    assert delete_at(message, DELETE_AFTER_SECONDS) == start + DELETE_AFTER_SECONDS
 
 
 def test_a_past_forward_is_deleted_and_the_rest_wait(monkeypatch):
