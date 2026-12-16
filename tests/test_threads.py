@@ -242,6 +242,17 @@ def test_reacting_to_a_chat_message_or_elsewhere_joins_nothing():
     assert thread.added == []
 
 
+def test_reacting_to_a_forward_doesnt_join_a_thread_someone_opened_on_it():
+    client, _, thread, posts = post_with_thread()
+    posts[5] = fake_message(EVENT, mid=5, reference=FORWARD)
+    react(client)
+    assert thread.added == []
+
+    thread.archived = True
+    react(client)
+    assert thread.archived and thread.added == []  # nor is it reopened
+
+
 def test_reacting_unarchives_an_old_thread():
     client, channels, _, _ = post_with_thread()
     archived = FakeThread(5, 1, archived=True)

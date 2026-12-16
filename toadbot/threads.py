@@ -2,7 +2,9 @@
 added to it.
 
 The bot opens the thread when the post is sent and adds the poster. Whoever reacts to an event post later (to
-sign up, or any other reaction) is added to its thread, whoever opened it. The channel needn't be listed anywhere.
+sign up, or any other reaction) is added to its thread, whoever opened it. Forwards are left out of both: the bot
+opens no thread on one, and adds nobody to a thread someone else opened there. The channel needn't be listed
+anywhere.
 
 Where past threads are closed too (closing.py), reacting after the event doesn't reopen its closed thread.
 """
@@ -72,8 +74,9 @@ def event_date(timestamp: int, zone: datetime.tzinfo) -> str | None:
     return f"{when:%a %b} {when.day}"
 
 
-def opens_thread(message: discord.Message) -> bool:
-    """Whether a new post gets a thread: an event post (a timestamp or "on fill") that isn't a forward."""
+def has_event_thread(message: discord.Message) -> bool:
+    """Whether a post's thread is an event thread, which the bot opens and adds people to: it's an event post (a
+    timestamp or "on fill") that isn't a forward."""
     return forwarded_from(message) is None and extract_entry(message, 1) is not None
 
 
@@ -123,7 +126,7 @@ class ThreadChannel:
 
     async def open_thread(self, message: discord.Message) -> None:
         """A post was sent: open a thread on it if it's an event post, and add whoever posted it."""
-        if not opens_thread(message) or not self.check():
+        if not has_event_thread(message) or not self.check():
             return
         try:
             thread = await message.create_thread(name=thread_name(message, self.zone),
@@ -135,7 +138,7 @@ class ThreadChannel:
             await self.add(thread, message.author)
 
     async def add_reactor(self, post_id: int, user: discord.abc.Snowflake) -> None:
-        """Someone reacted to post `post_id`: add them to its thread, if it's an event post with one."""
+        """Someone reacted to post `post_id`: add them to its thread, if it's an event post (not a forward) with one."""
         if not self.check():
             return
         thread = self.client.get_channel(post_id)  # a thread started from a message shares its id
@@ -161,7 +164,7 @@ class ThreadChannel:
         except discord.HTTPException as e:
             log.warning("[%s] Couldn't read %s: %s", self.label, post_id, e)
             return
-        if extract_entry(post, 1) is None:  # a thread someone opened on a chat message
+        if not has_event_thread(post):  # a thread someone opened on a chat message or a forward
             return
         if thread.archived and self.close_after_hours is not None:
             at = close_at(post, self.close_after_hours * 3600)

@@ -63,7 +63,7 @@ added. The thread archives after a week without activity, Discord's longest.
 When someone reacts to an event post in that channel that has a thread, with any emote, the bot adds them
 to the thread, whoever opened it. A thread archived for inactivity is reopened to add them, unless the channel
 closes [past threads](#past-threads) and the time to close it has passed. The bot's own reactions and other bots'
-don't count.
+don't count. Nobody is added to a thread someone opened on a forward.
 
 This needs the **Create Public Threads** and **Send Messages in Threads** permissions in each of these
 channels. Without them the bot logs one warning, doesn't open threads or add anyone, and keeps everything
