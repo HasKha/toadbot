@@ -307,12 +307,19 @@ def test_format_signups_truncates_without_hiding_other_emotes():
     assert second == f"{HEART} **1**: <@5>"
 
 
-def test_signup_rows_counts_what_the_bot_placed_minus_the_bot():
+def test_signup_rows_counts_every_emote_without_bots():
+    thumbs = "\U0001f44d"  # the bot didn't react with it
     message = fake_message(
         EVENT,
-        reactions=[reaction(SHIELD, [99, 5, 6]), reaction(HEART, [99]), reaction("\U0001f44d", [5], me=False)],
+        reactions=[reaction(SHIELD, [99, 5, 6]), reaction(HEART, [99]), reaction(thumbs, [5, 98], bots=(98, 99))],
     )
-    assert asyncio.run(signup_rows(message, bot_id=99)) == [(SHIELD, [5, 6]), (HEART, [])]
+    assert asyncio.run(signup_rows(message)) == [(SHIELD, [5, 6]), (HEART, []), (thumbs, [5])]
+
+
+def test_signup_rows_counts_super_reactions_once_per_person():
+    message = fake_message(EVENT, reactions=[reaction(SHIELD, [99, 5], super_ids=[5, 6]),
+                                             reaction(HEART, [], super_ids=[7])])
+    assert asyncio.run(signup_rows(message)) == [(SHIELD, [5, 6]), (HEART, [7])]
 
 
 def test_players_line_counts_each_player_once_plus_the_host():
@@ -337,6 +344,11 @@ def test_listsignups_in_a_reaction_only_channel():
     client, _ = client_for((1, 2), reaction_channels=(9,))
     post = fake_message(EVENT, channel_id=9, mid=5, reactions=[reaction(SHIELD, [99, 6])])
     assert run_listsignups(client, NS(id=5, parent_id=9), post) == [f"{SHIELD} **1**: <@6>\n-# Players: 2 (incl. host)"]
+
+
+def test_listsignups_without_reactions_says_so():
+    client, _ = client_for((1, 2))
+    assert run_listsignups(client, NS(id=5, parent_id=1), fake_message(EVENT, mid=5)) == ["No reactions on this post."]
 
 
 def test_listsignups_elsewhere_is_refused():

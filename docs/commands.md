@@ -30,8 +30,8 @@ Run them in the thread of an event post, in a channel the bot is set up for. Err
 
 ### /listsignups
 
-Shows one line per signup emote, with the count and who reacted. It counts only the emotes the bot reacted with, and
-leaves the bot out.
+Shows one line per emote on the post, with the count and who reacted. It counts every emote, including ones people
+added, and leaves bots out.
 
 The last line is the number of players. Each person counts once, however many emotes they picked. The host counts too.
 

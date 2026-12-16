@@ -81,13 +81,15 @@ def players_line(rows: Sequence[tuple[str, Sequence[int]]], host: int | None) ->
     return f"-# Players: {len(players)}" + (" (incl. host)" if host is not None else "")
 
 
-async def signup_rows(message: discord.Message, bot_id: int) -> list[tuple[str, list[int]]]:
-    """Returns (emote, user ids) for each reaction the bot placed on the post, without the bot."""
+async def signup_rows(message: discord.Message) -> list[tuple[str, list[int]]]:
+    """Returns (emote, user ids) for each reaction on the post, super reactions included. Leaves out bots."""
     rows = []
+    # A loop, since an async comprehension inside another comprehension is a SyntaxError before Python 3.11.
     for r in message.reactions:
-        if r.me:  # only the bot's emotes, since a stray thumbs-up isn't a signup
-            # A loop, since an async comprehension inside another comprehension is a SyntaxError before Python 3.11.
-            rows.append((str(r.emoji), [u.id async for u in r.users() if u.id != bot_id]))
+        user_ids = [u.id async for u in r.users() if not u.bot]
+        if r.burst_count:  # super reactions, which users() leaves out unless asked for them
+            user_ids += [u.id async for u in r.users(type=discord.ReactionType.burst) if not u.bot]
+        rows.append((str(r.emoji), list(dict.fromkeys(user_ids))))  # once each, even for someone in both lists
     return rows
 
 

@@ -1,6 +1,6 @@
 """Slash commands. Each runs in the thread started from an event post, and works on that post.
 
-- /listsignups shows who reacted with each signup emote (signups.py).
+- /listsignups shows who reacted with each emote on the post (signups.py).
 - /pingchosen pings the people the host chose for each role, with an optional /sqjoin line to copy (chosen.py).
 - /remind does the same some minutes before the event starts (reminders.py).
 - /remindme DMs whoever runs it some minutes before the event starts (reminders.py).
@@ -102,13 +102,13 @@ async def list_signups(bot: ToadBot, interaction: discord.Interaction) -> None:
         return
     source, message = found
     try:
-        rows = await signup_rows(message, bot.user.id)
+        rows = await signup_rows(message)
     except discord.HTTPException:
         log.exception("[%s] Couldn't read signups for %s", source.id, message.id)
         await refuse(interaction, "Couldn't read that post's reactions.")
         return
     if not rows:
-        await interaction.followup.send("No signup reactions on this post.")
+        await interaction.followup.send("No reactions on this post.")
         return
     footer = players_line(rows, host_id(message))
     text = format_signups(rows, EMBED_LIMIT - len(footer) - 1) + "\n" + footer

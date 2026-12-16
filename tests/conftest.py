@@ -141,12 +141,15 @@ def edit(client, message):
     asyncio.run(client.on_raw_message_edit(NS(channel_id=message.channel.id, message_id=message.id)))
 
 
-def reaction(mark, user_ids, me=True):
-    async def users():
-        for user_id in user_ids:
-            yield NS(id=user_id)
+def reaction(mark, user_ids, bots=(99,), super_ids=()):
+    """Returns a reaction by `user_ids`, and by `super_ids` as a super reaction. Like Discord, users() gives only the
+    normal ones unless asked for the others."""
 
-    return NS(emoji=mark, me=me, users=users)
+    async def users(*, type=discord.ReactionType.normal):
+        for user_id in super_ids if type is discord.ReactionType.burst else user_ids:
+            yield NS(id=user_id, bot=user_id in bots)
+
+    return NS(emoji=mark, burst_count=len(super_ids), users=users)
 
 
 def run_command(client, command, thread, post, *args):
