@@ -7,17 +7,16 @@ from __future__ import annotations
 
 import collections
 import logging
-import re
 from typing import Iterable, Sequence
 
 import discord
 import emoji
 
+from .emotes import CUSTOM_EMOTE_RE, usable_emote
 from .events import EMBED_LIMIT, extract_entry, forwarded_from, message_text
 
 log = logging.getLogger("toadbot")
 
-CUSTOM_EMOTE_RE = re.compile(r"<a?:\w+:(\d+)>")
 MAX_REACTIONS = 20  # Discord's limit of distinct reactions on one message
 REACTION_MEMORY = 1000  # source posts whose emotes are remembered, to react only to emotes an edit adds
 VARIATION_SELECTOR = "\ufe0f"
@@ -39,7 +38,7 @@ def find_emotes(text: str) -> list[str]:
 def emote_key(mark: str) -> str:
     """What makes two emotes the same: a custom one's ID (its name can change), unicode without variation selectors."""
     custom = CUSTOM_EMOTE_RE.fullmatch(mark)
-    return custom.group(1) if custom else mark.replace(VARIATION_SELECTOR, "")
+    return custom.group(2) if custom else mark.replace(VARIATION_SELECTOR, "")
 
 
 def signup_emojis(message: discord.Message) -> list[str]:
@@ -165,10 +164,15 @@ class ReactionChannel:
         return new
 
     async def react(self, message: discord.Message, emotes: list[str]) -> None:
-        """React with emotes from claim(). A failed one is logged and skipped."""
+        """React with emotes from claim(), using the bot's own version of another server's emotes (emotes.py).
+
+        A failed one is logged and skipped.
+        """
         if not emotes or not self.check():
             return
-        for mark in emotes:
+        # Deduplicated: several of the post's emotes can have the same match (quick DPS and ranged quick DPS).
+        guild_id = message.guild.id if message.guild else None
+        for mark in dict.fromkeys(usable_emote(self.client, e, guild_id) for e in emotes):
             try:
                 await message.add_reaction(mark)
             except discord.HTTPException as e:

@@ -83,7 +83,7 @@ def fake_message(content, *, reference=None, reactions=(), fail=(), channel_id=1
     return NS(
         id=mid, content=content, components=[], embeds=[], message_snapshots=[], reference=reference,
         created_at=datetime(2026, 10, 4, tzinfo=timezone.utc), author=NS(id=7, bot=author_bot),
-        jump_url="https://discord.test/m", channel=NS(id=channel_id),
+        jump_url="https://discord.test/m", channel=NS(id=channel_id), guild=NS(id=1),
         reactions=list(reactions), add_reaction=add_reaction, calls=calls,
         create_thread=create_thread, threads=threads,
     )

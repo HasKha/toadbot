@@ -75,11 +75,35 @@ Turned on with `"signup_reactions"`, in any channel, listed or not. When an even
 bot adds each emote in it, custom
 or unicode, as a reaction, so people can click one to sign up for that role. When the post is edited,
 only emotes the edit added get a reaction. Each emote is tried once per post, so an emote the bot can't
-use (e.g. a custom one from another server) is skipped with one warning in the log, and a bot that keeps
+use is skipped with one warning in the log, and a bot that keeps
 editing its own post triggers nothing. Forwards never get reactions, and neither do posts that existed
 before the bot started: the first edit the bot sees of such a post only records its emotes.
 
-This needs the **Add Reactions** permission in each of these channels. Without it the bot logs one warning,
+A bot can only use custom emotes from servers it's in. For one from any other server, it reacts with its own
+version of it, from any of its servers: to add more, put them in a server (a separate one works, to save
+slots in yours) and invite the bot there. Nothing to configure, and new emotes are picked up without a restart.
+
+An emote of the bot's with the same name always wins, ignoring case and underscores. Otherwise only GW2 classes and
+roles are recognized, anywhere in the name; any other emote needs the same name:
+
+- **Classes**: `:Troubadour:` is used for `:0_mesmer_troubadour:` and `:84_Troubadour:`. An elite specialization the
+  bot has no emote for is skipped, not given its profession's.
+- **Roles**: dps, heal and tank, alone or with quick(ness) or alac(rity): `:quickdps:` is used for
+  `:VLQuickDPSRanged:`, `:quick_ranged_dps:` and `:qDPS:`. Quick heal and alac heal need emotes of their own
+  (`:quickheal:`, `:alacheal:`): the bot doesn't use `:heal:` for them, since nobody could tell the two apart. Names
+  with two roles, like `:HealTank:`, or both quick and alac are skipped. Condi and power only tell two emotes of a role
+  apart: `:condidps:` is used for `:VLCondiDPS:`, or else `:dps:`.
+- A name with several of these counts as its elite specialization, else its role with quick or alac, else its
+  profession, else its role: `:quick_dps_herald:` is Herald.
+- Other abbreviations and misspellings (`:chrono:`) aren't recognized. Give the bot's emotes plain full names: one with
+  anything else in its name, like `:toad_druid:`, is only used for the same name.
+
+Emotes that match the same one share one reaction, like `:VLQuickDPS:` and `:VLQuickDPSRanged:`, or two builds of one
+elite specialization (`:HealTempest:` and `:CondiTempest:`). When Guild Wars 2 adds elite
+specializations, they go in `SPECIALIZATIONS` in `toadbot/emotes.py`.
+
+This needs the **Add Reactions** permission in each of these channels, and **Use External Emojis** for emotes from a
+server other than the channel's. Without Add Reactions the bot logs one warning,
 doesn't react, and keeps the list and the commands working; it notices within a minute when the
 permission is granted.
 
@@ -202,9 +226,9 @@ answer pats in list channels (it would mistake its answer for part of the list),
    - Enable **Message Content Intent** (required to read the posts).
    - Optionally turn off **Public Bot** so only you can invite it.
 3. **OAuth2** tab → copy the **Client ID**, then open this URL (replace `CLIENT_ID`) and pick your server:
-   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=309237738560`
+   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=309238000704`
    (View Channels, Send Messages, Manage Messages, Embed Links, Read Message History, Add Reactions,
-   Create Public Threads, Send Messages in Threads.)
+   Create Public Threads, Send Messages in Threads, Use External Emojis.)
    Already invited the bot? Open the new URL again to re-invite it: the slash commands, the reactions,
    the threads and deleting past forwards need the extra scope and permissions. The commands register
    when the bot starts and should show up right away; if they don't, reload Discord (Ctrl+R) and check
@@ -317,7 +341,7 @@ module and its own test file; `bot.py` only builds the features and routes Disco
 |---|---|---|
 | Event list | `events.py` (reading a post into an entry, rendering the list), `mapping.py` (one list channel and its sources: scanning, syncing, permission checks) | `test_event_list.py` |
 | Event threads | `threads.py` (opening a thread on a new event post, adding the people who react) | `test_threads.py` |
-| Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally) | `test_signups.py` |
+| Signup reactions, `/listsignups` | `signups.py` (signup emotes, reacting, the tally), `emotes.py` (matching another server's emote to one of the bot's) | `test_signups.py`, `test_emotes.py` |
 | Past forwards | `forwards.py` (forwards waiting for their time, deleting them) | `test_forwards.py` |
 | Past threads | `closing.py` (event posts waiting for their time, closing their threads) | `test_closing.py` |
 | `/pingchosen` | `chosen.py` (who the host chose, read from the post) | `test_chosen.py` |
