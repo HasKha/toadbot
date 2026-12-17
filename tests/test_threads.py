@@ -29,31 +29,50 @@ def name(text, zone=PACIFIC):
     return thread_name(fake_message(text), zone)  # posted 2026-10-04
 
 
-def test_thread_name_is_the_first_line_as_plain_text_then_the_date():
-    assert name(f"## **Raid** <t:1790000000:F> {CUSTOM} with <@1>\n{SHIELD} tank") == "Raid :tank: with | Mon Sep 21"
-    assert name("<t:1790000000:F>\n<@&5>\n__Dungeon__ - ") == "Dungeon | Mon Sep 21"  # skips empty lines
-    assert name("<t:1790000000:F> for 2 hours.\n\nRaid night") == "for 2 hours. | Mon Sep 21"
-    assert name("<t:1790000000:F>") == f"{DEFAULT_THREAD_NAME} | Mon Sep 21"
+def test_thread_name_is_the_first_line_as_plain_text_then_the_time_and_date():
+    post = f"## **Raid** <t:1790000000:F> {CUSTOM} with <@1>\n{SHIELD} tank"
+    assert name(post) == "Raid tank with | R-9.78 Mon Sep 21"
+    assert name("<t:1790000000:F>\n<@&5>\n__Dungeon__ - ") == "Dungeon | R-9.78 Mon Sep 21"  # skips empty lines
+    assert name("<t:1790000000:F> for 2 hours.\n\nRaid night") == "for 2 hours. | R-9.78 Mon Sep 21"
+    assert name("<t:1790000000:F>") == f"{DEFAULT_THREAD_NAME} | R-9.78 Mon Sep 21"
     assert name("Raid on fill") == "Raid on fill"  # no timestamp, no date
     long = name("x" * 500 + " <t:1790000000>")
-    assert len(long) == THREAD_NAME_LIMIT and long.endswith("… | Mon Sep 21")  # the title is cut, not the date
+    assert len(long) == THREAD_NAME_LIMIT and long.endswith("… | R-9.78 Mon Sep 21")  # only the title is cut
+
+
+def test_thread_name_drops_colons_and_parentheses():
+    assert name("Vloxx LCM: <t:1797807600:F> (<t:1797807600:R>)") == "Vloxx LCM | R-1 Sun Dec 20"
+    assert name("Raid: wing 5 (training) <t:1797807600>") == "Raid wing 5 training | R-1 Sun Dec 20"
+    assert name("(<t:1797807600>):\nRaid") == "Raid | R-1 Sun Dec 20"  # nothing else on the first line
+    assert name(f"{CUSTOM}{CUSTOM} Raid <t:1797807600>") == "tank tank Raid | R-1 Sun Dec 20"
+
+
+def test_thread_time_is_the_hours_from_the_nearest_reset():
+    reset = 1797811200  # 2026-12-21 00:00 UTC, 4 PM on the 20th in California
+    assert name(f"Raid <t:{reset}>") == "Raid | R+0 Sun Dec 20"
+    assert name(f"Raid <t:{reset - 2 * 3600}>") == "Raid | R-2 Sun Dec 20"
+    assert name(f"Raid <t:{reset - 19 * 3600}>") == "Raid | R+5 Sat Dec 19"
+    assert name(f"Raid <t:{reset + 5400}>") == "Raid | R+1.5 Sun Dec 20"
+    assert name(f"Raid <t:{reset - 1}>") == "Raid | R+0 Sun Dec 20"  # not "R-0"
+    assert name(f"Raid <t:{reset - 12 * 3600}>") == "Raid | R-12 Sun Dec 20"
+    assert name(f"Raid <t:{1783123200 + 3600}>") == "Raid | R+1 Fri Jul 3"  # reset doesn't move in summer
 
 
 def test_thread_date_is_the_start_on_the_us_west_coast():
     # 2026-12-12 07:30 UTC is still the 11th in Pacific Standard Time (UTC-8), 08:30 UTC is the 12th.
-    assert name("Raid <t:1797060600>") == "Raid | Fri Dec 11"
-    assert name("Raid <t:1797064200>") == "Raid | Sat Dec 12"
+    assert name("Raid <t:1797060600>") == "Raid | R+7.5 Fri Dec 11"
+    assert name("Raid <t:1797064200>") == "Raid | R+8.5 Sat Dec 12"
     # In July it's Pacific Daylight Time (UTC-7): 06:30 UTC on the 4th is still the 3rd, 07:30 UTC is the 4th.
-    assert name("Raid <t:1783146600>") == "Raid | Fri Jul 3"
-    assert name("Raid <t:1783150200>") == "Raid | Sat Jul 4"
+    assert name("Raid <t:1783146600>") == "Raid | R+6.5 Fri Jul 3"
+    assert name("Raid <t:1783150200>") == "Raid | R+7.5 Sat Jul 4"
     # "<start> - <end>" goes by the start, whichever comes first in the post.
-    assert name("Raid until <t:1797064200> from <t:1797060600>") == "Raid until from | Fri Dec 11"
+    assert name("Raid until <t:1797064200> from <t:1797060600>") == "Raid until from | R+7.5 Fri Dec 11"
 
 
 def test_thread_date_is_the_one_the_list_shows():
     # An "on fill" post is listed as on fill unless a timestamp comes before it was posted (2026-10-04).
     assert name("Raid on fill, signups close <t:1797060600>") == "Raid on fill, signups close"
-    assert name("Raid on fill, or <t:1790000000>") == "Raid on fill, or | Mon Sep 21"
+    assert name("Raid on fill, or <t:1790000000>") == "Raid on fill, or | R-9.78 Mon Sep 21"
 
 
 def test_a_timestamp_python_cant_place_gets_no_date():
@@ -63,8 +82,8 @@ def test_a_timestamp_python_cant_place_gets_no_date():
 
 def test_thread_date_is_in_the_configured_timezone():
     # 2026-12-12 07:30 UTC: the 11th in California, the 12th in Rome (UTC+1) and in UTC.
-    assert name("Raid <t:1797060600>", ZoneInfo("Europe/Rome")) == "Raid | Sat Dec 12"
-    assert name("Raid <t:1797060600>", ZoneInfo("UTC")) == "Raid | Sat Dec 12"
+    assert name("Raid <t:1797060600>", ZoneInfo("Europe/Rome")) == "Raid | R+7.5 Sat Dec 12"
+    assert name("Raid <t:1797060600>", ZoneInfo("UTC")) == "Raid | R+7.5 Sat Dec 12"
 
 
 # --- opening a thread on a new event post ---
@@ -74,7 +93,7 @@ def test_new_event_post_gets_a_thread_with_its_poster_added():
     post = fake_message(f"Raid night <t:1790000000:F>\n{SHIELD}", mid=5)
     send(client, post)
     thread, = post.threads
-    assert thread.name == "Raid night | Mon Sep 21" and thread.auto_archive_duration == AUTO_ARCHIVE_MINUTES
+    assert thread.name == "Raid night | R-9.78 Mon Sep 21" and thread.auto_archive_duration == AUTO_ARCHIVE_MINUTES
     assert thread.added == [7]
     assert post.calls == [SHIELD]  # signup reactions still added
 
@@ -84,7 +103,7 @@ def test_the_thread_date_uses_the_configured_timezone():
     post = fake_message("Raid night <t:1797060600:F>", mid=5)  # 2026-12-12 07:30 UTC, still the 11th in California
     send(client, post)
     thread, = post.threads
-    assert thread.name == "Raid night | Sat Dec 12"
+    assert thread.name == "Raid night | R+7.5 Sat Dec 12"
 
 
 def test_a_post_with_a_far_off_timestamp_still_gets_its_thread_and_reactions():

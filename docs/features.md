@@ -44,8 +44,10 @@ channel. If a list misses one, only that list stops.
 ## Event threads
 
 `"threads"` opens a thread on each new event post and adds the poster. The thread is named after the post's first line
-and the event's date, such as "Raid night | Fri Dec 12". An "on fill" post gets no date.
+and the event's time and date, such as "Raid night | R-2 Fri Dec 12". An "on fill" post gets no time or date.
 
+- The time is in hours from the nearest Guild Wars 2 daily reset (00:00 UTC). "R-2" is 2 hours before it, "R+1.5" an
+  hour and a half after.
 - The date is in the [`"timezone"`](setup.md#configjson) setting's time zone. Changing it does not rename threads.
 - These posts get no thread: forwards, posts from before the bot started, and posts that only become events when edited.
 - On a post made by a bot, it opens the thread and adds nobody.

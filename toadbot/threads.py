@@ -29,37 +29,45 @@ THREAD_NAME_LIMIT = 100  # Discord's limit
 DEFAULT_THREAD_NAME = "Event"
 CUSTOM_EMOTE_NAME_RE = re.compile(r"<a?:(\w+):\d+>")
 MENTION_MARKUP_RE = re.compile(r"<(?:@[!&]?|#)\d+>")
-MARKDOWN_RE = re.compile(r"[*_~`|]")
-TRIM = " \t-–—·|:,"
+DROPPED_RE = re.compile(r"[*_~`|()]")  # markdown symbols, and the parentheses a timestamp often leaves empty
+TRIM = " \t-–—·,"
 DATE_SEPARATOR = " | "
+DAY = 86400  # seconds. Guild Wars 2's daily reset is at 00:00 UTC all year, so at every multiple of this.
 NO_THREAD_MEMORY = 1000  # posts known to have no thread, so reactions to a chat message cost one lookup
 
 
 def thread_name(message: discord.Message, zone: datetime.tzinfo) -> str:
-    """Returns the thread's name: the first line of the post that says something, then the event's date, such as "Raid
-    night | Fri Dec 12".
+    """Returns the thread's name: the first line of the post that says something, then the event's time and date,
+    such as "Raid night | R-2 Fri Dec 12".
 
-    - The line is plain text, since thread names show markup raw. Timestamps, mentions and markdown symbols are dropped,
-      and custom emotes become :name:.
-    - The date is the start the list shows, in `zone`. A post listed as "on fill" gets no date, even if it has a
-      timestamp."""
+    - The line is plain text, since thread names show markup raw. Timestamps, mentions, parentheses and markdown
+      symbols are dropped, colons become spaces, and custom emotes become their name.
+    - The time and date are the start the list shows: the time from reset_offset, the date in `zone`. A post listed as
+      "on fill" gets neither, even if it has a timestamp."""
     text = message_text(message)
     entry = extract_entry(message, 1)
     date = event_date(entry.timestamp, zone) if entry is not None and not entry.on_fill else None
-    suffix = DATE_SEPARATOR + date if date else ""
+    suffix = f"{DATE_SEPARATOR}{reset_offset(entry.timestamp)} {date}" if date else ""
     title = DEFAULT_THREAD_NAME
     for line in make_preview(text, max_lines=10, width=1000).splitlines():
         line = TIMESTAMP_RE.sub("", line)
         line = MENTION_MARKUP_RE.sub("", line)
-        line = CUSTOM_EMOTE_NAME_RE.sub(r":\1:", line)
-        line = " ".join(MARKDOWN_RE.sub("", line).split()).strip(TRIM)
+        line = CUSTOM_EMOTE_NAME_RE.sub(r" \1 ", line)
+        line = " ".join(DROPPED_RE.sub("", line).replace(":", " ").split()).strip(TRIM)
         if line:
             title = line
             break
-    room = THREAD_NAME_LIMIT - len(suffix)  # the date stays whole, so the title is cut to make room
+    room = THREAD_NAME_LIMIT - len(suffix)  # the time and date stay whole, so the title is cut to make room
     if len(title) > room:
         title = title[: room - 1] + "…"
     return title + suffix
+
+
+def reset_offset(timestamp: int) -> str:
+    """Returns the hours from the nearest Guild Wars 2 daily reset, such as "R-2", "R+0" or "R+1.5". Exactly 12 hours
+    from both resets is "R-12"."""
+    hours = ((timestamp + DAY // 2) % DAY - DAY // 2) / 3600
+    return f"R{round(hours, 2) + 0.0:+g}"  # adding 0.0 turns a rounded -0.0 into 0.0
 
 
 def event_date(timestamp: int, zone: datetime.tzinfo) -> str | None:
