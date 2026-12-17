@@ -1,6 +1,7 @@
 """Past forwards. In a channel with "delete_past_forwards" on, the bot deletes a forwarded event post some hours after
 the event starts. The channel then holds only the forwards still worth reading. A forward without a start time ("on
-fill", or not an event at all) is deleted NO_START_HOURS after it was posted.
+fill", or not an event at all) is deleted NO_START_HOURS after it was posted. A forward with a thread stays, since
+people talked about it there.
 
 The channel's other posts stay, with their threads and signups. A forward is a frozen copy nobody can edit. So the start
 time read when it arrives holds, and the bot needn't follow edits.
@@ -145,8 +146,19 @@ class ForwardCleanup:
             except Exception:
                 log.exception("[%s] Failed to delete past forwards", self.label)
 
+    async def has_thread(self, message_id: int) -> bool:
+        """Returns whether someone opened a thread on this post, even if the thread is archived since."""
+        if self.client.get_channel(message_id) is not None:  # a thread started from a message shares its id
+            return True
+        try:
+            await self.client.fetch_channel(message_id)  # not cached, so it's archived or there is none
+        except discord.NotFound:
+            return False
+        return True
+
     async def delete_due(self) -> None:
-        """Deletes the forwards whose time has come. Without the permissions, keeps them until it has them again."""
+        """Deletes the forwards whose time has come, except those with a thread. Without the permissions, keeps them
+        until it has them again."""
         now = time.time()
         for message_id in [i for i, at in self.due.items() if at <= now]:
             if not self.check():
@@ -156,6 +168,10 @@ class ForwardCleanup:
             if self.due.pop(message_id, None) is None:
                 continue  # deleted by someone else meanwhile
             try:
+                # Looked up only now, since a thread can be opened at any time before.
+                if await self.has_thread(message_id):
+                    log.info("[%s] Keeping the past forward %s: it has a thread", self.where(), message_id)
+                    continue
                 await self.client.get_channel(self.channel_id).get_partial_message(message_id).delete()
             except discord.NotFound:
                 continue

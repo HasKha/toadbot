@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import aiohttp
 import discord
 import pytest
-from conftest import HTTP_ERROR, client_for, fake_message, send
+from conftest import HTTP_ERROR, FakeThread, client_for, fake_message, send
 
 from toadbot import forwards
 from toadbot.forwards import MAX_WAIT_SECONDS, RETRY_LATER_SECONDS, RETRY_SECONDS, delete_at
@@ -15,6 +15,7 @@ from toadbot.settings import HOURS_DEFAULTS
 FORWARD = NS(type=discord.MessageReferenceType.forward, jump_url="https://discord.test/orig")
 DELETE_AFTER_SECONDS = HOURS_DEFAULTS["delete_past_forwards"] * 3600
 START = 1790000000
+NOT_FOUND = discord.NotFound(NS(status=404, reason=""), "")
 NOW = START + DELETE_AFTER_SECONDS + 1  # just past the time to delete an event starting at START
 
 
@@ -22,9 +23,12 @@ def forward(mid, start=START, text="Raid"):
     return fake_message(f"{text} <t:{start}:F>", reference=FORWARD, mid=mid)
 
 
-def cleanup_client(monkeypatch, now=NOW, history=(), fail=(), **options):
+def cleanup_client(monkeypatch, now=NOW, history=(), fail=(), archived=(), fail_lookup=(), **options):
     """A client deleting past forwards in channel 1 at time `now`; channel 1's history is `history`. Returns the
-    client, its channels and the ids of the posts it deleted; deleting an id in `fail` raises that error."""
+    client, its channels and the ids of the posts it deleted; deleting an id in `fail` raises that error.
+
+    Posts in `archived` have an archived thread, which isn't cached. Looking up the thread of an id in `fail_lookup`
+    raises that error."""
     monkeypatch.setattr(forwards.time, "time", lambda: now)
     client, channels = client_for(forward_channels=(1,), **options)
     deleted = []
@@ -40,6 +44,14 @@ def cleanup_client(monkeypatch, now=NOW, history=(), fail=(), **options):
         for message in history:
             yield message
 
+    async def fetch_channel(channel_id):
+        if channel_id in fail_lookup:
+            raise fail_lookup[channel_id]
+        if channel_id not in archived:
+            raise NOT_FOUND
+        return FakeThread(channel_id, 1, archived=True)
+
+    client.fetch_channel = fetch_channel
     channels[1].get_partial_message = get_partial_message
     channels[1].history = history_of
     return client, channels, deleted
@@ -104,6 +116,25 @@ def test_a_past_forward_is_deleted_and_the_rest_wait(monkeypatch):
     assert cleanup.seconds_until_next() == 60
 
 
+def test_a_past_forward_with_a_thread_is_kept(monkeypatch):
+    client, channels, deleted = cleanup_client(monkeypatch, archived=(11,))
+    for mid in (10, 11, 12):
+        send(client, forward(mid))
+    channels[10] = FakeThread(10, 1)  # opened after the forward was posted
+    asyncio.run(client.forwards[1].delete_due())
+    assert deleted == [12] and client.forwards[1].due == {}
+
+
+def test_a_forward_is_kept_while_its_thread_cant_be_looked_up(monkeypatch):
+    errors = {10: discord.DiscordServerError(NS(status=503, reason="Service Unavailable"), ""),
+              11: discord.HTTPException(HTTP_ERROR, "nope")}
+    client, _, deleted = cleanup_client(monkeypatch, fail_lookup=errors)
+    for mid in (10, 11, 12):
+        send(client, forward(mid))
+    asyncio.run(client.forwards[1].delete_due())
+    assert deleted == [12] and client.forwards[1].due == {10: NOW + RETRY_LATER_SECONDS}
+
+
 def test_a_new_forward_wakes_the_deleter():
     client, _ = client_for(forward_channels=(1,))
     send(client, forward(10))
@@ -137,7 +168,7 @@ def test_without_permission_forwards_are_kept_until_its_granted(monkeypatch):
 
 
 def test_a_post_that_cant_be_deleted_is_dropped_not_retried(monkeypatch):
-    errors = {10: discord.HTTPException(HTTP_ERROR, "nope"), 11: discord.NotFound(NS(status=404, reason=""), "")}
+    errors = {10: discord.HTTPException(HTTP_ERROR, "nope"), 11: NOT_FOUND}
     client, _, deleted = cleanup_client(monkeypatch, fail=errors)
     for mid in (10, 11, 12):
         send(client, forward(mid))

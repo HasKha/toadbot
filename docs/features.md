@@ -115,6 +115,8 @@ When Guild Wars 2 adds elite specializations, add them to `SPECIALIZATIONS` in `
 - If that time has already passed when someone posts the forward, the bot deletes it at once.
 - A forward without a timestamp is deleted 4 hours after it was posted, whatever the setting. This includes "on fill"
   forwards and forwards that are not events. A time in plain text, like "Friday 8pm", is not a timestamp.
+- A forward with a thread stays, even if the thread is closed. If the thread is deleted later, the bot deletes the
+  forward on its next startup.
 - The channel's own posts always stay.
 - On startup, the bot scans the channel and deletes the forwards whose time passed while it was off. It does the same
   when it gets its permissions back. [`HISTORY_LIMIT`](setup.md#env) limits the scan.
