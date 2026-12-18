@@ -163,6 +163,50 @@ def test_wakes_up_when_next_event_expires():
     assert m.seconds_until_next_expiry() == MAX_WAIT_SECONDS
 
 
+# --- crossed-out posts ---
+
+def test_crossed_out_posts():
+    for text in ("~~Raid <t:2000000000:F>~~",
+                 "~~# Raid\n<t:2000000000:F>\n\nBring snacks~~\n",
+                 "# ~~Raid~~\n\n- ~~<t:2000000000:F>~~\n> **~~Bring snacks~~**"):
+        assert extract_entry(msg(text), 3).crossed_out, text
+    for text in ("Raid <t:2000000000:F>",
+                 "~~Raid <t:1990000000:F>~~ <t:2000000000:F>",  # a new time
+                 "~~Raid~~\n<t:2000000000:F>\n~~Bring snacks~~",
+                 "~~Raid <t:2000000000:F>"):  # never closed, so Discord shows it as typed
+        assert not extract_entry(msg(text), 3).crossed_out, text
+
+
+def test_crossed_out_embeds():
+    link_preview = discord.Embed(title="Guide", description="How to raid")
+    assert extract_entry(msg("~~Raid <t:2000000000> https://example.com~~", embeds=[link_preview]), 3).crossed_out
+    struck = discord.Embed(title="~~Raid~~", description="~~<t:2000000000>~~")
+    assert extract_entry(msg(embeds=[struck]), 3).crossed_out
+    assert not extract_entry(msg(embeds=[discord.Embed(title="~~Raid~~", description="<t:2000000000>")]), 3).crossed_out
+
+
+def test_crossed_out_forward():
+    entry = extract_entry(msg(snapshots=[snapshot("~~Raid <t:2000000000>~~")], reference=FORWARD), 3)
+    assert entry.crossed_out and entry.forwarded
+
+
+def test_crossing_out_a_post_unlists_it_until_it_is_undone():
+    m = mapping()
+    channel, thread = NS(id=1), NS(id=1, parent_id=1)
+
+    def listed_after_edit(text):
+        m.dirty.clear()
+        m.on_message(NS(**vars(msg(text)), channel=channel))
+        assert m.dirty.is_set()  # the list is updated
+        assert m.event_in_thread(thread) is not None  # commands in its thread keep working
+        return [e.message_id for e in upcoming(m.entries.values(), 1900000000, 0)]
+
+    assert listed_after_edit("Raid <t:2000000000>") == [1]
+    assert listed_after_edit("~~Raid <t:2000000000>~~") == []
+    assert m.seconds_until_next_expiry() == MAX_WAIT_SECONDS
+    assert listed_after_edit("Raid <t:2000000000>") == [1]
+
+
 # --- "on fill" ---
 
 def test_on_fill_is_listed_at_posting_time():

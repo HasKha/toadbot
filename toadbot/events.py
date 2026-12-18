@@ -15,6 +15,10 @@ TIMESTAMP_RE = re.compile(r"<t:(-?\d+)(?::[a-zA-Z])?>")
 ON_FILL_RE = re.compile(r"\bon[\s-]?fill\b", re.IGNORECASE)
 MENTIONS_ONLY_RE = re.compile(r"(?:<(?:@[!&]?|#)\d+>\s*)+")
 BRAILLE_BLANK = "⠀"
+STRIKETHROUGH_RE = re.compile(r"~~.+?~~", re.DOTALL)  # Discord strikes through line breaks too
+# What can be left around the strikethroughs of a crossed-out post: blanks, and heading, quote, list, bold and underline
+# markers.
+UNSTRUCK_RE = re.compile(rf"[\s{BRAILLE_BLANK}#>*_-]*")
 
 EMBED_LIMIT = 4096  # max characters in an embed description
 EMPTY_TEXT = "No events scheduled"
@@ -29,6 +33,7 @@ class Entry:
     message_id: int
     on_fill: bool = False  # listed by when it was posted, not by a timestamp
     forwarded: bool = False
+    crossed_out: bool = False  # kept out of the list, but its thread is still an event's
 
 
 def component_text(components: Iterable) -> list[str]:
@@ -55,6 +60,17 @@ def message_text(message: discord.Message) -> str:
         for field in embed.fields:
             parts += [field.name or "", field.value or ""]
     return "\n".join(p for p in parts if p)
+
+
+def is_crossed_out(message: discord.Message) -> bool:
+    """Returns whether a post's whole body is struck through, as one ~~block~~ or piece by piece.
+
+    The body is the text the author typed. Embeds and components only count in a post without any, since Discord adds an
+    embed to a post with a link, and the author can't strike that through."""
+    typed = "\n".join(part.content for part in (message, *message.message_snapshots) if part.content)
+    body = typed or message_text(message)
+    rest, struck = STRIKETHROUGH_RE.subn("", body)
+    return struck > 0 and UNSTRUCK_RE.fullmatch(rest) is not None
 
 
 def make_preview(text: str, max_lines: int, width: int = 120) -> str:
@@ -98,6 +114,7 @@ def extract_entry(message: discord.Message, preview_lines: int) -> Entry | None:
         message_id=message.id,
         on_fill=timestamp == posted and bool(ON_FILL_RE.search(text)),
         forwarded=forward is not None,
+        crossed_out=is_crossed_out(message),
     )
 
 
@@ -117,8 +134,8 @@ def render_entry(entry: Entry, emoji: str = "") -> str:
 
 
 def upcoming(entries: Iterable[Entry], now: float, keep_seconds: float) -> list[Entry]:
-    """Returns the entries that haven't started, or started less than keep_seconds ago."""
-    return [e for e in entries if e.timestamp + keep_seconds > now]
+    """Returns the entries to list: not crossed out, and not started or started less than keep_seconds ago."""
+    return [e for e in entries if not e.crossed_out and e.timestamp + keep_seconds > now]
 
 
 def render_pages(entries: Iterable[Entry], emojis: Sequence[str] = (), empty_text: str = EMPTY_TEXT) -> list[str]:

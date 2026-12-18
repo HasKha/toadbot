@@ -36,6 +36,12 @@ It cannot list a plain link to a message in a server the bot is not in.
 
 An event leaves the list 2 hours after it starts. [`KEEP_AFTER_START_HOURS`](setup.md#env) changes that.
 
+To take an event off the list sooner, edit the post and cross out all of its text: `~~text~~`. Undo it to list the event
+again.
+
+- Crossing out each line works too. If any text is left uncrossed, even a role ping, the event stays listed.
+- Only the list changes. The post's thread, reactions and reminders carry on.
+
 Each entry starts with a random custom emoji of the list channel's server. An event keeps its emoji.
 
 **Permissions:** View Channel and Read Message History in both channels. Send Messages and Embed Links in the list
