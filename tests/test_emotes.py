@@ -6,7 +6,7 @@ import pytest
 from conftest import CUSTOM, EVENT, HEART, client_for, edit, fake_message, send
 
 from toadbot.chosen import chosen_rows
-from toadbot.emotes import BOONS, DAMAGE, PROFESSIONS, ROLES, SPECS, closest_emoji
+from toadbot.emotes import BOONS, DAMAGE, NOT_SHORT, PROFESSIONS, ROLES, SHORT_NAMES, SPECS, closest_emoji
 from toadbot.signups import find_emotes
 
 
@@ -135,11 +135,77 @@ def test_quick_and_alac_heal_use_their_own_emotes():
         assert (match(quick, own), match(alac, own)) == ("quickheal", "AlacHealer")
 
 
+def test_a_boon_alone_is_its_dps_unless_the_bot_has_the_boon():
+    own = emojis("dps", "alacheal", "alacdps", "quickdps")
+    assert [match(name, own) for name in ("alac", "VLAlac", "Alacrity", "quick")] == ["alacdps"] * 3 + ["quickdps"]
+    assert match("VLAlac", emojis("alacdps", "alac")) == "alac"
+    assert match("alac", emojis("dps", "alacheal")) is None
+    assert match("quick_alac", own) is None
+
+
 def test_names_in_two_words_and_other_spellings():
     own = emojis("Dragonhunter", "Specter", "Berserker")
     assert [match(name, own) for name in ("84_dragon_hunter", "VLDragonHunter", "VLSpectre", "Berzerker")] == [
         "Dragonhunter", "Dragonhunter", "Specter", "Berserker"]
     assert match("VLSpecter", emojis("Spectre")) == "Spectre"
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("chrono", "Chronomancer"),
+    ("Chrono~1", "Chronomancer"),
+    ("84_chrono", "Chronomancer"),
+    ("VLChrono", "Chronomancer"),
+    ("qChrono", "Chronomancer"),
+    ("quickchrono", "Chronomancer"),
+    ("mes_chrono", "Chronomancer"),  # the specialization, as with full names
+    ("VLMes", "Mesmer"),
+    ("guard", "Guardian"),  # not the chat emote :guardian_dance:
+    ("Chronom", "Chronomancer"),
+    ("mesm", "Mesmer"),
+    ("anti", "Antiquary"),
+    ("VLSpb", "Spellbreaker"),
+    ("wb", "Willbender"),
+    ("cat", None), ("her", None),  # too short to tell
+    ("HealFB", None),  # a spec the bot has no emote for
+    ("range", None), ("dead", None), ("dragon", None), ("spec", None),  # the start of a class, but a word of its own
+    ("theme", None), ("synchronous", None), ("vale_guard", None), ("ValeGuard", None),
+])
+def test_short_class_names_match_the_full_one(name, expected):
+    own = emojis("guardian_dance", "Chronomancer", "Mesmer", "Guardian", "Ranger", "Deadeye", "Dragonhunter", "Specter",
+                 "Catalyst", "Herald", "Antiquary", "Spellbreaker", "Willbender")
+    assert match(name, own) == expected
+
+
+def test_every_short_name_is_one_class():
+    assert SHORT_NAMES
+    assert set(SHORT_NAMES.values()) <= PROFESSIONS | SPECS
+    for short, name in SHORT_NAMES.items():
+        assert match(f"84_{short}", emojis(*sorted(PROFESSIONS | SPECS))) == name, short
+
+
+def test_every_blocked_word_would_otherwise_be_a_class():
+    classes = PROFESSIONS | SPECS
+    for word in NOT_SHORT:
+        assert len(word) >= 4 and sum(c.startswith(word) for c in classes) == 1, word
+        assert match(word, emojis(*sorted(classes))) is None, word
+
+
+def test_the_start_of_two_classes_is_neither(monkeypatch):
+    monkeypatch.setattr("toadbot.emotes.PROFESSIONS", PROFESSIONS | {"chronicler"})
+    own = emojis("Chronomancer")
+    assert [match(name, own) for name in ("chron", "chrono")] == [None, "Chronomancer"]
+
+
+def test_the_bots_own_short_names_only_match_the_same_name():
+    own = emojis("guard", "Guardian")  # :guard: is often a chat emote
+    assert [match(name, own) for name in ("84_Guardian", "84_guard", "Guard")] == ["Guardian", "Guardian", "guard"]
+
+
+def test_toad_is_toadpog_unless_the_bot_has_toad():
+    own = emojis("toad_dance", "ToadPog")
+    assert [match(name, own) for name in ("toad", "Toad~1", "toad_druid")] == ["ToadPog", "ToadPog", None]
+    assert match("Toad", emojis("ToadPog", "toad")) == "toad"
+    assert match("toad", emojis("toad_dance")) is None
 
 
 def test_names_of_only_underscores_are_not_the_same():
