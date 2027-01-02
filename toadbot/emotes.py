@@ -4,8 +4,8 @@ A bot can only react with custom emotes from servers it's in. Servers name their
 (:Troubadour~1:, :0_mesmer_troubadour:, :84_Troubadour:). So besides the same name, this recognizes GW2 classes and
 roles inside a name.
 
-It compares nothing else loosely. Short chat emotes (:anger:, :W1:) turn up inside names they have nothing to do with,
-or look like them. A wrong reaction is a wrong role to sign up for.
+Apart from the few in CHAT_ALIASES, it compares nothing else loosely. Short chat emotes (:anger:, :W1:) turn up inside
+names they have nothing to do with, or look like them. A wrong reaction is a wrong role to sign up for.
 """
 
 from __future__ import annotations
@@ -36,6 +36,17 @@ SPECS = frozenset(s for specs in SPECIALIZATIONS.values() for s in specs)
 BOONS = frozenset({"quick", "alac"})
 ROLES = frozenset({"dps", "heal", "tank"})
 DAMAGE = frozenset({"condi", "power"})  # only tells two emotes of one role apart
+# Players' short names for classes that short_class() can't work out.
+SHORT_NAMES = {
+    "dh": "dragonhunter", "fb": "firebrand", "wb": "willbender", "zerk": "berserker", "zerker": "berserker",
+    "rev": "revenant", "slb": "soulbeast", "spb": "spellbreaker", "ele": "elementalist", "mes": "mesmer",
+    "rit": "ritualist",
+}
+# Words that start a class's name but usually mean something else. Add any that gets a wrong class.
+NOT_SHORT = frozenset({"blade", "cond", "dare", "dead", "drag", "dragon", "engine", "fire", "para", "range",
+                       "soul", "spec", "spell", "temp", "weave", "will"})
+# Chat emotes to use for another name, both as plain_name() returns them. The whole name has to be the same.
+CHAT_ALIASES = {"toad": "toadpog"}
 
 # Words ending in "a" that can come before a role. The "a" of :megadps: isn't alac's, but the one of :VLADPS: is.
 NOT_ALAC = "".join(f"(?<!{word[:-1]})" for word in ("mega", "giga", "ultra", "extra", "meta", "alpha", "beta"))
@@ -45,7 +56,7 @@ SPELLINGS = [(re.compile(pattern, re.IGNORECASE), term) for pattern, term in (
     # The first line is words that hold a term by chance, though HealThief is fine. The second is GW2 names that aren't
     # classes or roles.
     (r"(?<![a-z])stranger|palace|tankard|health(?!ief)", "-"),
-    (r"vale_?guardian|amalgamate|arc_?dps|dps_?(?:report|log|meter)", "-"),
+    (r"vale_?guard(?:ian)?|amalgamate|arc_?dps|dps_?(?:report|log|meter)", "-"),
     (r"quickness", "quick"), (r"alacrity", "alac"), (r"healer", "heal"),
     (r"spectre", "specter"), (r"berzerker", "berserker"),
     (r"q(?=dps|heal)|(?<![a-z])q_(?=dps|heal)", "quick"),
@@ -61,9 +72,23 @@ def plain_name(name: str) -> str:
     return re.sub(r"~\d+$", "", name).replace("_", "").lower()
 
 
+def short_class(word: str) -> str | None:
+    """Returns the class a word is short for, or None. That is one in SHORT_NAMES, or the only one the word starts.
+
+    It takes 4 letters or more, because shorter ones are often other words: cat, her, war."""
+    if word in SHORT_NAMES:
+        return SHORT_NAMES[word]
+    if len(word) < 4 or word in NOT_SHORT:
+        return None
+    classes = [c for c in PROFESSIONS | SPECS if c.startswith(word)]
+    return classes[0] if len(classes) == 1 else None
+
+
 def gw2_terms(name: str) -> tuple[frozenset[str], bool]:
     """Returns the GW2 terms in an emote's name, and whether the name holds nothing else but digits and separators.
 
+    A short name like chrono gives its term but counts as something else, because one of the bot's emotes with such a
+    name, like :guard:, can be a chat emote.
     It leaves out a profession beside an elite specialization, so mesmer_troubadour is just troubadour."""
     text = name
     for pattern, term in SPELLINGS:
@@ -75,6 +100,7 @@ def gw2_terms(name: str) -> tuple[frozenset[str], bool]:
         text, found = pattern.subn(" ", text)  # a space, so its neighbours don't join into another term
         if found:
             terms.add(term)
+    terms.update(filter(None, map(short_class, re.split(r"[ _]+", text))))
     if terms & SPECS:
         terms -= PROFESSIONS
     return frozenset(terms), bool(terms) and not text.strip(" _")
@@ -91,7 +117,8 @@ def closest_emoji(name: str, emojis: Iterable[discord.Emoji], guild_id: int | No
     """Returns the emoji to use for an emote with this name, or None if none fits.
 
     One with the same name wins. Otherwise it is one named after the same GW2 class or role, and after nothing the emote
-    isn't. So quickdps is used for VLQuickDPSRanged, but not for quickheal or dps.
+    isn't. So quickdps is used for VLQuickDPSRanged, but not for quickheal or dps. A boon alone, like alac, counts as
+    its dps if no emoji is named after just the boon.
 
     Of several that fit, it picks in this order, so the choice is stable:
     1. the most specific, so condidps over dps
@@ -106,6 +133,8 @@ def closest_emoji(name: str, emojis: Iterable[discord.Emoji], guild_id: int | No
     same = [e for e in emojis if plain and plain_name(e.name) == plain]
     if same:
         return min(same, key=preference)
+    if plain in CHAT_ALIASES:
+        return closest_emoji(CHAT_ALIASES[plain], emojis, guild_id)
     terms, _ = gw2_terms(name)
     subject = gw2_subject(terms)
     if not subject:
@@ -115,7 +144,11 @@ def closest_emoji(name: str, emojis: Iterable[discord.Emoji], guild_id: int | No
         own, only_gw2 = gw2_terms(e.name)
         if only_gw2 and own <= terms and gw2_subject(own) == subject:
             fits.append(((-len(own), *preference(e)), e))
-    return min(fits, key=lambda fit: fit[0])[1] if fits else None
+    if fits:
+        return min(fits, key=lambda fit: fit[0])[1]
+    if len(subject) == 1 and subject <= BOONS:
+        return closest_emoji(f"{min(subject)}dps", emojis, guild_id)
+    return None
 
 
 def usable_emote(client: discord.Client, mark: str, guild_id: int | None = None) -> str:

@@ -97,10 +97,17 @@ roles anywhere in the name:
 | `:quick_ranged_dps:` | `:quickdps:` |
 | `:qDPS:` | `:quickdps:` |
 | `:VLCondiDPS:` | `:condidps:`, or else `:dps:` |
+| `:chrono:`, `:VLChrono:` | `:Chronomancer:` |
 
 - **Roles** are dps, heal and tank, alone or with quick(ness) or alac(rity).
+- Quick or alac alone counts as its dps, unless the bot has an emote for just the boon. So `:alac:` is `:alacdps:`.
 - A name with several terms counts as the first of these it has: elite specialization, role with quick or alac,
   profession, role. So `:quick_dps_herald:` is Herald.
+- The start of a class's name counts as the full name, if it has 4 letters or more and fits only one class. It has to be
+  a separate word: `:VLChrono:` but not `:leychrono:`.
+- `SHORT_NAMES` in `toadbot/emotes.py` lists other short names, like `:mes:` and `:fb:`. `NOT_SHORT` lists words that
+  never count, like `:dead:` and `:range:`. If a word gets a wrong class, add it there.
+- `:toad:` counts as `:toadpog:`, unless the bot has a `:toad:`. `CHAT_ALIASES` in `toadbot/emotes.py` holds such pairs.
 - Emotes that match the same one share a reaction. `:VLQuickDPS:` and `:VLQuickDPSRanged:` share `:quickdps:`.
 
 The bot skips an emote when a match would be wrong or unclear:
@@ -109,12 +116,13 @@ The bot skips an emote when a match would be wrong or unclear:
 - Quick heal and alac heal, if it has no `:quickheal:` or `:alacheal:`. With `:heal:` for both, nobody could tell them
   apart.
 - A name with two roles, like `:HealTank:`, or with both quick and alac.
-- Abbreviations and misspellings, like `:chrono:`.
+- Other abbreviations and misspellings, like `:sb:`, which could be Soulbeast or Spellbreaker.
 
-Give the bot's emotes plain full names. One with anything else in its name, like `:toad_druid:`, only matches the same
-name.
+Give the bot's emotes plain full names. One with anything else in its name, like `:toad_druid:`, or a short name, like
+`:chrono:`, only matches the same name.
 
-When Guild Wars 2 adds elite specializations, add them to `SPECIALIZATIONS` in `toadbot/emotes.py`.
+When Guild Wars 2 adds elite specializations, add them to `SPECIALIZATIONS` in `toadbot/emotes.py`. Check
+whether `SHORT_NAMES` and `NOT_SHORT` need new words too.
 
 ## Past forwards
 
